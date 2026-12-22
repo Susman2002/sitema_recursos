@@ -15,12 +15,10 @@ describe('App', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it('muestra el título institucional', async () => {
+  it('muestra el punto de salida del enrutador', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain(
-      'Sistema de Gestión de Recursos Humanos',
-    );
+    expect(compiled.querySelector('router-outlet')).not.toBeNull();
   });
 });

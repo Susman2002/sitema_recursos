@@ -1,0 +1,187 @@
+<p-card>
+  <div class="toolbar">
+    <h2>Jerarquías y superiores inmediatos</h2>
+  </div>
+  <p class="muted">
+    Cada asignación conserva su rango de vigencia. Las asignaciones no se sobrescriben: se cierran o
+    se agrega una nueva vigencia.
+  </p>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando funcionarios…</p>
+  } @else if (employees().length === 0) {
+    <p class="empty-state">No hay funcionarios registrados.</p>
+  } @else {
+    <div class="field">
+      <label for="hierarchy-employee">Funcionario</label>
+      <select
+        id="hierarchy-employee"
+        name="employee"
+        [ngModel]="selectedEmployeeId"
+        (ngModelChange)="selectedEmployeeId = $event; selectEmployee()"
+      >
+        <option value="">Seleccione un funcionario</option>
+        @for (employee of employees(); track employee.id) {
+          <option [value]="employee.id">
+            {{ employee.institutionalId }} · {{ employee.lastName }}, {{ employee.firstName }}
+          </option>
+        }
+      </select>
+    </div>
+  }
+</p-card>
+
+@if (selectedEmployeeId) {
+  <p-card header="Asignaciones de superior">
+    @if (assignmentsLoading()) {
+      <p class="empty-state">Cargando asignaciones…</p>
+    } @else if (assignments().length === 0) {
+      <p class="empty-state">Este funcionario aún no tiene superior asignado.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Superior</th>
+              <th>Desde</th>
+              <th>Hasta</th>
+              <th>Notas</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (assignment of assignments(); track assignment.id) {
+              <tr>
+                <td>{{ assignment.supervisorName }}</td>
+                <td>{{ assignment.validFrom }}</td>
+                <td>
+                  @if (assignment.validTo) {
+                    {{ assignment.validTo }}
+                  } @else {
+                    <p-tag value="Vigente" severity="success" />
+                  }
+                </td>
+                <td>{{ assignment.notes ?? '—' }}</td>
+                <td>
+                  @if (!assignment.validTo) {
+                    <div class="actions">
+                      <p-button
+                        label="Cerrar vigencia"
+                        icon="pi pi-calendar-times"
+                        size="small"
+                        severity="secondary"
+                        (onClick)="startClosing(assignment)"
+                      />
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (assignmentsError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+
+    @if (successMessage(); as message) {
+      <p class="success">{{ message }}</p>
+    }
+
+    @if (closingAssignmentId) {
+      <h3 class="section-title">Fecha final de vigencia</h3>
+      <div class="form-row">
+        <div class="field">
+          <label for="closing-valid-to">Vigente hasta (inclusive)</label>
+          <input
+            pInputText
+            id="closing-valid-to"
+            name="closingValidTo"
+            type="date"
+            [(ngModel)]="closingValidTo"
+          />
+        </div>
+        <div class="actions">
+          <p-button
+            label="Guardar vigencia"
+            icon="pi pi-check"
+            [loading]="closing()"
+            (onClick)="saveClosing()"
+          />
+          <p-button
+            label="Cancelar"
+            severity="secondary"
+            [text]="true"
+            (onClick)="cancelClosing()"
+          />
+        </div>
+      </div>
+    }
+
+    <h3 class="section-title">Nueva asignación de superior</h3>
+    <form class="form-grid" (ngSubmit)="addAssignment()">
+      <div class="form-row">
+        <div class="field">
+          <label for="assignment-supervisor">Superior inmediato</label>
+          <select id="assignment-supervisor" name="supervisorId" [(ngModel)]="newAssignment.supervisorId">
+            <option value="">Seleccione un superior</option>
+            @for (supervisor of supervisorOptions(); track supervisor.id) {
+              <option [value]="supervisor.id">
+                {{ supervisor.institutionalId }} · {{ supervisor.lastName }}, {{ supervisor.firstName }}
+              </option>
+            }
+          </select>
+        </div>
+        <div class="field">
+          <label for="assignment-from">Vigente desde</label>
+          <input
+            pInputText
+            id="assignment-from"
+            name="validFrom"
+            type="date"
+            [(ngModel)]="newAssignment.validFrom"
+          />
+        </div>
+        <div class="field">
+          <label for="assignment-to">Vigente hasta (opcional)</label>
+          <input
+            pInputText
+            id="assignment-to"
+            name="validTo"
+            type="date"
+            [(ngModel)]="newAssignment.validTo"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="assignment-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="assignment-notes"
+          name="notes"
+          [(ngModel)]="newAssignment.notes"
+          maxlength="500"
+        />
+      </div>
+
+      @if (assignmentFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button
+          label="Registrar asignación"
+          icon="pi pi-plus"
+          [loading]="submitting()"
+          (onClick)="addAssignment()"
+        />
+      </div>
+    </form>
+  </p-card>
+}

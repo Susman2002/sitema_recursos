@@ -3,7 +3,7 @@
 Ninguna regla de esta lista debe implementarse como norma definitiva ni resolverse por inferencia.
 Mientras estén pendientes, la funcionalidad dependiente queda **desactivada, bloqueada o configurable sin valor por defecto**.
 
-**Última actualización:** 21 de diciembre de 2026
+**Última actualización:** 22 de diciembre de 2026 (revisión de cierre de Etapa 2)
 
 | # | Tema pendiente | Fuente | Efecto si no se confirma | Manejo actual / previsto |
 | --- | --- | --- | --- | --- |
@@ -25,3 +25,20 @@ Mientras estén pendientes, la funcionalidad dependiente queda **desactivada, bl
 - Cualquier cambio de regla debe registrar fuente, fecha, responsable y versión del parámetro o requisito.
 - Las pruebas de reglas pendientes se escribirán cuando exista definición formal o como pruebas de bloqueo/desactivación.
 - Este archivo debe actualizarse en cada etapa y comunicarse al coordinador.
+- **Cierre de Etapa 2 (22/12/2026):** la Etapa 2 (identidad, roles/permisos, usuarios, unidades,
+  funcionarios y jerarquía con vigencia e historial) se completó **sin resolver ni implementar
+  como norma definitiva ninguno de los 12 pendientes**. No se crearon tablas de saldos, tasas,
+  boletas, horarios, calendario, QR ni reprogramaciones; `recognized_seniority_date` es solo un
+  dato administrativo y no dispara devengamiento.
+- **Pendiente #5 (organigrama, máxima autoridad y suplencias):** la jerarquía se modeló con
+  vigencias e historial y se cargaron datos **ficticios** de desarrollo; no se implementaron
+  suplencias, delegaciones ni aprobador de la máxima autoridad. La definición oficial del
+  organigrama sigue pendiente de RR. HH.
+- **Observaciones operativas a definir por RR. HH. (no bloquean Etapa 2):**
+  - Si todo usuario debe tener un funcionario vinculado o puede existir un usuario
+    administrativo sin vínculo; hoy el vínculo es opcional y la ficha propia responde
+    `404 EMPLOYEE_NOT_LINKED` cuando no existe.
+  - Política definitiva de complejidad de contraseñas y mecanismo de recuperación de contraseña
+    olvidada; hoy se aplica 8–128 caracteres y no existe autoservicio de recuperación.
+  - Reglas de carga masiva o importación de funcionarios y jerarquía; no fueron solicitadas ni
+    entregadas en esta etapa.

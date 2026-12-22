@@ -1,0 +1,106 @@
+:host {
+  display: block;
+  min-height: 100vh;
+}
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell__header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem 2rem;
+  background: linear-gradient(135deg, #0b3d5c 0%, #145c7c 100%);
+  color: #ffffff;
+  padding: 1.5rem 1.75rem;
+}
+
+.shell__eyebrow {
+  margin: 0 0 0.35rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.shell__brand h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.4vw, 1.9rem);
+  font-weight: 600;
+}
+
+.shell__subtitle {
+  margin: 0.3rem 0 0;
+  opacity: 0.9;
+  font-size: 0.9rem;
+}
+
+.shell__user {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.85rem;
+}
+
+.shell__user-data {
+  display: grid;
+  gap: 0.1rem;
+  font-size: 0.88rem;
+}
+
+.shell__user-data span {
+  opacity: 0.85;
+  font-size: 0.8rem;
+}
+
+.shell__roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.shell__user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.shell__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0 1.5rem;
+  background: #ffffff;
+  border-bottom: 1px solid #d9e2ec;
+}
+
+.shell__nav a {
+  padding: 0.8rem 0.9rem;
+  color: #334e68;
+  text-decoration: none;
+  font-weight: 600;
+  font-size: 0.9rem;
+  border-bottom: 3px solid transparent;
+}
+
+.shell__nav a:hover {
+  color: #0b3d5c;
+}
+
+.shell__nav a.active {
+  color: #0b3d5c;
+  border-bottom-color: #145c7c;
+}
+
+.shell__content {
+  flex: 1;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 1.75rem 1.5rem 2.5rem;
+}

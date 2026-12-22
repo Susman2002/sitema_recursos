@@ -1,0 +1,138 @@
+<p-card>
+  <div class="toolbar">
+    <h2>Unidades organizacionales</h2>
+    @if (auth.hasPermission('departments.write')) {
+      <p-button label="Nueva unidad" icon="pi pi-plus" (onClick)="openCreate()" />
+    }
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando unidades…</p>
+  } @else if (departments().length === 0) {
+    <p class="empty-state">No hay unidades registradas.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Nombre</th>
+            <th>Unidad superior</th>
+            <th>Estado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (department of departments(); track department.id) {
+            <tr>
+              <td>{{ department.code }}</td>
+              <td>{{ department.name }}</td>
+              <td>{{ parentName(department.parentId) }}</td>
+              <td>
+                <p-tag
+                  [value]="department.active ? 'Activa' : 'Inactiva'"
+                  [severity]="department.active ? 'success' : 'danger'"
+                />
+              </td>
+              <td>
+                @if (auth.hasPermission('departments.write')) {
+                  <div class="actions">
+                    <p-button
+                      label="Editar"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openEdit(department)"
+                    />
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+@if (auth.hasPermission('departments.write')) {
+  <p-dialog
+    [header]="form.id ? 'Editar unidad' : 'Nueva unidad'"
+    [visible]="dialogVisible()"
+    (visibleChange)="dialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '500px' }"
+  >
+    <form class="form-grid" (ngSubmit)="save()">
+      <div class="form-row">
+        <div class="field">
+          <label for="dept-code">Código (mayúsculas, números, _ o -)</label>
+          <input
+            pInputText
+            id="dept-code"
+            name="code"
+            [(ngModel)]="form.code"
+            maxlength="30"
+          />
+        </div>
+        <div class="field">
+          <label for="dept-name">Nombre</label>
+          <input
+            pInputText
+            id="dept-name"
+            name="name"
+            [(ngModel)]="form.name"
+            maxlength="150"
+          />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="dept-parent">Unidad superior</label>
+        <select
+          id="dept-parent"
+          name="parentId"
+          [ngModel]="form.parentId ?? ''"
+          (ngModelChange)="form.parentId = $event || null"
+        >
+          <option value="">Sin unidad superior</option>
+          @for (option of parentOptions(); track option.id) {
+            <option [value]="option.id">{{ option.code }} · {{ option.name }}</option>
+          }
+        </select>
+      </div>
+
+      @if (form.id !== null) {
+        <div class="checks">
+          <label>
+            <input type="checkbox" name="active" [(ngModel)]="form.active" />
+            Unidad activa
+          </label>
+        </div>
+      }
+
+      @if (formError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button
+          label="Guardar"
+          icon="pi pi-check"
+          [loading]="submitting()"
+          (onClick)="save()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="dialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+}

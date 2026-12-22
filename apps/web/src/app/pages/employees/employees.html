@@ -1,0 +1,297 @@
+<p-card>
+  <div class="toolbar">
+    <h2>Funcionarios</h2>
+    @if (canWrite()) {
+      <p-button label="Nuevo funcionario" icon="pi pi-plus" (onClick)="openCreate()" />
+    }
+  </div>
+
+  @if (mode() === 'all') {
+    <p class="muted">Listado completo de funcionarios de la institución.</p>
+  } @else if (mode() === 'subordinates') {
+    <p class="muted">Solo se muestran los funcionarios con asignación vigente como subordinados.</p>
+  } @else {
+    <p class="muted">Solo puede consultar su propia ficha de funcionario.</p>
+  }
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando funcionarios…</p>
+  } @else if (selfMissing()) {
+    <p class="empty-state">Su usuario no tiene una ficha de funcionario vinculada.</p>
+  } @else if (employees().length === 0) {
+    <p class="empty-state">No hay funcionarios para mostrar.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Identificador</th>
+            <th>Nombre</th>
+            <th>Unidad</th>
+            <th>Cargo</th>
+            <th>Estado</th>
+            <th>Superior vigente</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (employee of employees(); track employee.id) {
+            <tr>
+              <td>{{ employee.institutionalId }}</td>
+              <td>{{ employee.lastName }}, {{ employee.firstName }}</td>
+              <td>{{ employee.departmentName }}</td>
+              <td>{{ employee.position }}</td>
+              <td>
+                <p-tag
+                  [value]="statusLabel(employee.employmentStatus)"
+                  [severity]="employee.employmentStatus === 'ACTIVO' ? 'success' : 'danger'"
+                />
+              </td>
+              <td>{{ employee.currentSupervisor?.supervisorName ?? '—' }}</td>
+              <td>
+                <div class="actions">
+                  <p-button
+                    label="Ver"
+                    icon="pi pi-eye"
+                    size="small"
+                    severity="secondary"
+                    (onClick)="openDetail(employee)"
+                  />
+                  @if (canWrite()) {
+                    <p-button
+                      label="Editar"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openEdit(employee)"
+                    />
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+@if (canWrite()) {
+  <p-dialog
+    [header]="form.id ? 'Editar funcionario' : 'Nuevo funcionario'"
+    [visible]="dialogVisible()"
+    (visibleChange)="dialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '680px' }"
+  >
+    <form class="form-grid" (ngSubmit)="save()">
+      <div class="form-row">
+        <div class="field">
+          <label for="emp-institutional-id">Identificador institucional</label>
+          <input
+            pInputText
+            id="emp-institutional-id"
+            name="institutionalId"
+            [(ngModel)]="form.institutionalId"
+            [disabled]="form.id !== null"
+            maxlength="50"
+          />
+        </div>
+        <div class="field">
+          <label for="emp-department">Unidad organizacional</label>
+          <select id="emp-department" name="departmentId" [(ngModel)]="form.departmentId">
+            <option value="">Seleccione una unidad</option>
+            @for (department of departments(); track department.id) {
+              <option [value]="department.id">{{ department.code }} · {{ department.name }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="emp-first-name">Nombres</label>
+          <input
+            pInputText
+            id="emp-first-name"
+            name="firstName"
+            [(ngModel)]="form.firstName"
+            maxlength="100"
+          />
+        </div>
+        <div class="field">
+          <label for="emp-last-name">Apellidos</label>
+          <input
+            pInputText
+            id="emp-last-name"
+            name="lastName"
+            [(ngModel)]="form.lastName"
+            maxlength="100"
+          />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="emp-email">Correo electrónico (opcional)</label>
+          <input pInputText id="emp-email" name="email" type="email" [(ngModel)]="form.email" />
+        </div>
+        <div class="field">
+          <label for="emp-phone">Teléfono (opcional)</label>
+          <input pInputText id="emp-phone" name="phone" [(ngModel)]="form.phone" maxlength="30" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="emp-position">Cargo</label>
+          <input
+            pInputText
+            id="emp-position"
+            name="position"
+            [(ngModel)]="form.position"
+            maxlength="150"
+          />
+        </div>
+        <div class="field">
+          <label for="emp-status">Estado laboral</label>
+          <select id="emp-status" name="employmentStatus" [(ngModel)]="form.employmentStatus">
+            <option value="ACTIVO">Activo</option>
+            <option value="INACTIVO">Inactivo</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <div class="field">
+          <label for="emp-hire-date">Fecha de ingreso</label>
+          <input pInputText id="emp-hire-date" name="hireDate" type="date" [(ngModel)]="form.hireDate" />
+        </div>
+        <div class="field">
+          <label for="emp-seniority-date">Fecha reconocida de antigüedad</label>
+          <input
+            pInputText
+            id="emp-seniority-date"
+            name="recognizedSeniorityDate"
+            type="date"
+            [(ngModel)]="form.recognizedSeniorityDate"
+          />
+        </div>
+      </div>
+
+      @if (formError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button
+          label="Guardar"
+          icon="pi pi-check"
+          [loading]="submitting()"
+          (onClick)="save()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="dialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+}
+
+<p-dialog
+  header="Ficha del funcionario"
+  [visible]="detailVisible()"
+  (visibleChange)="detailVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '780px' }"
+>
+  @if (detailEmployee(); as employee) {
+    <div class="form-row">
+      <div><strong>Identificador:</strong> {{ employee.institutionalId }}</div>
+      <div><strong>Nombre:</strong> {{ employee.firstName }} {{ employee.lastName }}</div>
+      <div><strong>Unidad:</strong> {{ employee.departmentName }}</div>
+      <div><strong>Cargo:</strong> {{ employee.position }}</div>
+      <div><strong>Estado:</strong> {{ statusLabel(employee.employmentStatus) }}</div>
+      <div><strong>Ingreso:</strong> {{ employee.hireDate }}</div>
+      <div><strong>Antigüedad reconocida:</strong> {{ employee.recognizedSeniorityDate }}</div>
+      <div><strong>Superior vigente:</strong> {{ employee.currentSupervisor?.supervisorName ?? '—' }}</div>
+      <div><strong>Correo:</strong> {{ employee.email ?? '—' }}</div>
+      <div><strong>Teléfono:</strong> {{ employee.phone ?? '—' }}</div>
+      <div><strong>Usuario vinculado:</strong> {{ employee.userId ? 'Sí' : 'No' }}</div>
+      <div><strong>Actualizado:</strong> {{ formatDateTime(employee.updatedAt) }}</div>
+    </div>
+
+    @if (detailError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+
+    <h3 class="section-title">Historial laboral</h3>
+    @if (detailLoading()) {
+      <p class="empty-state">Cargando historial…</p>
+    } @else if (detailHistory().length === 0) {
+      <p class="empty-state">Sin registros históricos.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Fecha efectiva</th>
+              <th>Estado</th>
+              <th>Unidad</th>
+              <th>Cargo</th>
+              <th>Antigüedad reconocida</th>
+              <th>Notas</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (record of detailHistory(); track record.id) {
+              <tr>
+                <td>{{ record.effectiveDate }}</td>
+                <td>{{ statusLabel(record.employmentStatus) }}</td>
+                <td>{{ record.departmentName }}</td>
+                <td>{{ record.position }}</td>
+                <td>{{ record.recognizedSeniorityDate }}</td>
+                <td>{{ record.notes ?? '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    <h3 class="section-title">Asignaciones de superior inmediato</h3>
+    @if (detailSupervisors().length === 0) {
+      <p class="empty-state">Sin asignaciones de superior registradas.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Superior</th>
+              <th>Desde</th>
+              <th>Hasta</th>
+              <th>Notas</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (assignment of detailSupervisors(); track assignment.id) {
+              <tr>
+                <td>{{ assignment.supervisorName }}</td>
+                <td>{{ assignment.validFrom }}</td>
+                <td>{{ assignment.validTo ?? 'Vigente' }}</td>
+                <td>{{ assignment.notes ?? '—' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</p-dialog>

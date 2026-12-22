@@ -2,7 +2,7 @@
 
 **Estados:** `CONFIRMADA` (regla aprobada), `CONFIGURABLE` (parámetro administrable), `PENDIENTE_RRHH` (no se implementa como norma definitiva).
 **Fuentes:** `AGENTS.md` (prevalece) y `PLAN_DESARROLLO_AGENTES_IA.md` v1.1.
-**Módulos previstos:** API (`apps/api`) y Web (`apps/web`). Las pruebas se implementarán en las etapas indicadas.
+**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapa 2 en [`Etapa2.md`](../../Etapa2.md).
 
 ## Requisitos funcionales y reglas de negocio
 
@@ -64,8 +64,8 @@
 
 | Etapa | Requisitos principales | Módulos | Pruebas |
 | --- | --- | --- | --- |
-| 1 (actual) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
-| 2 | RF-001..004, RN-011..014 | Auth, usuarios/roles, funcionarios/jerarquía | Unitarias e integración API/BD, permisos |
+| 1 (completada) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
+| 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
 | 3 | RN-001..008 | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación |
 | 4 | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas | Concurrencia PostgreSQL, idempotencia |
 | 5 | RF-007..010, RN-009, RN-015..017 | Boletas de los cuatro tipos | Unitarias por tipo, límites y bloqueos |
@@ -76,3 +76,24 @@
 | 10 | RNF-003 | Producción, migración y operación | Backup/restauración, piloto |
 
 **Ver también:** [`pendientes-rrhh.md`](./pendientes-rrhh.md).
+
+## Avance de implementación — Etapa 2 (22/12/2026)
+
+Alcance implementado y verificado en `Etapa2.md` (rama `etapa-2`). **No** se implementaron reglas
+pendientes de RR. HH. ni funcionalidades de etapas posteriores.
+
+| Requisito / regla | Estado en Etapa 2 | Evidencia |
+| --- | --- | --- |
+| RF-001 Autenticación con hash y JWT con expiración/renovación | Implementado | `scrypt` nativo; JWT HS256; refresh opaco rotado en cookie `HttpOnly`; revocación por reutilización; `docs/api/auth.md` |
+| RF-002 Roles y autorización backend por recurso | Implementado | Catálogo de 4 roles y matriz de permisos en BD; `requirePermission` y validación de alcance; `ADMIN` ≠ `RRHH`; pruebas negativas |
+| RF-003 Funcionarios, unidades, jerarquía con vigencia e historial | Implementado (datos ficticios) | CRUD funcionarios/unidades; `employment_records`; `employee_supervisors` con vigencia, solapamiento y cierre; organigrama real y suplencias siguen `PENDIENTE_RRHH` |
+| RF-013 Auditoría de acciones sensibles | Implementado | `audit_logs` y `GET /api/audit-logs` (solo `audit.read`); sin contraseñas, tokens ni CI |
+| RNF-001 Frontend sin acceso a BD; backend autoridad | Implementado | Angular consume solo API HTTP; validación y autorización en API |
+| RNF-002 `NUMERIC/DECIMAL` para saldos/tasas | No aplica aún | Etapa 2 no crea tablas de saldos ni tasas; se mantiene la regla para Etapas 3–4 |
+| RNF-003 Migraciones versionadas | Implementado | `0002_etapa2_identidad_organizacion.sql` aplicada y verificada; runner con `schema_migrations` |
+| RNF-004 Stack obligatorio | Implementado | Angular 21 + PrimeNG 21, Express 5 + TypeScript, PostgreSQL 17; sin dependencias nuevas |
+| RNF-005 Entorno local nativo | Implementado | Sin Docker ni contenedores |
+
+**Fuera de alcance de Etapa 2:** boletas (RF-004..012 en su mayoría), saldos/devengamiento,
+horarios, calendario/feriados, QR, adjuntos, reprogramaciones, correlativos y reportes. Las reglas
+`RN-*` de esas etapas no se activaron.

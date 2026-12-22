@@ -16,19 +16,30 @@ CREATE ROLE rrhh_dev WITH LOGIN PASSWORD 'CAMBIAR_PASSWORD';
 CREATE DATABASE rrhh_sistema_dev OWNER rrhh_dev;
 ```
 
-> **Estado actual (21/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17 local, se creó conectando como `postgres` a la base administrativa `postgres`, y la migración `0001_base.sql` quedó aplicada en `schema_migrations`. No fue necesario crear el rol `rrhh_dev` porque `.env` usa el usuario `postgres`; queda como recomendación para separar privilegios.
+> **Estado actual (22/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
+> local y tiene aplicadas `0001_base.sql` y `0002_etapa2_identidad_organizacion.sql` en
+> `schema_migrations`. La conexión de desarrollo usa el usuario `postgres` definido en `.env`; crear
+> el rol dedicado `rrhh_dev` queda como recomendación para separar privilegios.
 
 ## 2. Configurar `.env`
 
 Copiar `.env.example` a `.env` en la raíz del monorepo y completar:
 
 ```dotenv
-DATABASE_URL=postgresql://rrhh_dev:CAMBIAR_PASSWORD@localhost:5432/rrhh_sistema_dev
 PORT=3000
 NODE_ENV=development
+DATABASE_URL=postgresql://postgres:CAMBIAR_PASSWORD@localhost:5432/rrhh_sistema_dev
+JWT_SECRET=CAMBIAR_SECRETO_ALEATORIO_DE_AL_MENOS_32_CARACTERES
+JWT_ACCESS_TTL_SECONDS=900
+REFRESH_TOKEN_TTL_SECONDS=604800
 ```
 
-`.env` está en `.gitignore`; nunca debe subirse al repositorio.
+- `JWT_SECRET` es obligatorio para arrancar la API (mínimo 32 caracteres). Generar uno aleatorio
+  sin imprimirlo ni versionarlo, por ejemplo:
+  `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
+- `JWT_ACCESS_TTL_SECONDS` (900 por defecto) y `REFRESH_TOKEN_TTL_SECONDS` (604800 por defecto) son
+  enteros positivos.
+- `.env` está en `.gitignore`; nunca debe subirse al repositorio.
 
 ## 3. Aplicar migraciones
 
@@ -43,6 +54,17 @@ El runner:
 - Ejecuta cada migración pendiente dentro de `BEGIN`/`COMMIT`; hace `ROLLBACK` si falla.
 - Registra el archivo aplicado para no repetirlo.
 
+Migraciones existentes:
+
+| Archivo | Contenido |
+| --- | --- |
+| `0001_base.sql` | Base mínima de control (`schema_migrations`) |
+| `0002_etapa2_identidad_organizacion.sql` | `roles`, `permissions`, `role_permissions`, `users`, `user_roles`, `refresh_tokens`, `departments`, `employees`, `employee_supervisors`, `employment_records`, `audit_logs`; catálogo base de roles/permisos (`ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`) |
+
+> **Verificación (22/12/2026):** `0002` quedó aplicada en `rrhh_sistema_dev`. Una segunda ejecución
+> de `npm run migrate -w api` responde «Sin migraciones pendientes». El detalle del esquema está en
+> `docs/arquitectura/modelo-datos-etapa2.md`.
+
 Para producción (tras compilar): `npm run migrate:prod -w api` (requiere `dist/`).
 
 ## 4. Semillas de desarrollo
@@ -51,7 +73,26 @@ Para producción (tras compilar): `npm run migrate:prod -w api` (requiere `dist/
 npm run seed:dev -w api
 ```
 
-En Etapa 1 no hay semillas; el script está bloqueado si `NODE_ENV=production`.
+`apps/api/src/database/seed.ts` es **idempotente** y está **bloqueado si `NODE_ENV=production`**.
+Carga datos completamente ficticios con dominio `.test`:
+
+- **4 unidades:** `DIRECCION` (raíz), `RRHH`, `SISTEMAS` y `ADMIN` (hijas de `DIRECCION`).
+- **5 funcionarios** (`DIR-001`, `RRHH-001`, `SIS-001`, `SIS-002`, `SIS-003`) con registro inicial
+  en `employment_records`.
+- **Jerarquía vigente desde `2025-01-02`:** `DIR-001` es superior de `RRHH-001`, `SIS-001`,
+  `SIS-002` y `SIS-003`; `SIS-001` es superior de `SIS-002` y `SIS-003`.
+- **5 usuarios demo** (solo desarrollo local; no usar en producción):
+
+| Correo | Contraseña | Rol | Funcionario vinculado |
+| --- | --- | --- | --- |
+| `admin@agemed.test` | `Demo-Admin-2026!` | `ADMIN` | `DIR-001` |
+| `rrhh@agemed.test` | `Demo-RRHH-2026!` | `RRHH` | `RRHH-001` |
+| `aprobador@agemed.test` | `Demo-Apro-2026!` | `APROBADOR` | `SIS-001` |
+| `funcionario@agemed.test` | `Demo-Func-2026!` | `FUNCIONARIO` | `SIS-002` |
+| `funcionario2@agemed.test` | `Demo-Func2-2026!` | `FUNCIONARIO` | `SIS-003` |
+
+El script imprime solo correo y rol, nunca contraseñas. Las contraseñas se almacenan como hash
+`scrypt` con sal aleatoria.
 
 ## 5. Verificar la API
 
@@ -63,12 +104,26 @@ Invoke-RestMethod http://localhost:3000/api/health
 - `database.status = "up"` → `status = "ok"`.
 - `database.status = "not_configured"` → falta `DATABASE_URL`.
 - `database.status = "down"` → PostgreSQL no responde o credenciales inválidas.
+- Si falta `JWT_SECRET` o es más corto que 32 caracteres, el servidor no arranca.
+- Con `DATABASE_URL` o `JWT_SECRET` ausentes, los endpoints de negocio responden
+  `503 DATABASE_UNAVAILABLE`; `/api/health` sigue disponible.
+
+Prueba rápida de login (PowerShell):
+
+```powershell
+$login = Invoke-RestMethod -Method Post -Uri http://localhost:3000/api/auth/login `
+  -ContentType 'application/json' `
+  -Body '{"email":"admin@agemed.test","password":"Demo-Admin-2026!"}'
+Invoke-RestMethod http://localhost:3000/api/auth/me -Headers @{ Authorization = "Bearer $($login.accessToken)" }
+```
+
+Contratos y códigos de error en [`docs/api/`](../api/README.md).
 
 ## 6. Backup y restauración (referencia local)
 
 ```powershell
-pg_dump -h localhost -U rrhh_dev -d rrhh_sistema_dev -Fc -f "C:\backups\rrhh_dev_$(Get-Date -Format yyyyMMdd_HHmmss).dump"
-pg_restore -h localhost -U rrhh_dev -d rrhh_sistema_dev_restore --clean --if-exists "C:\backups\archivo.dump"
+pg_dump -h localhost -U postgres -d rrhh_sistema_dev -Fc -f "C:\backups\rrhh_dev_$(Get-Date -Format yyyyMMdd_HHmmss).dump"
+pg_restore -h localhost -U postgres -d rrhh_sistema_dev_restore --clean --if-exists "C:\backups\archivo.dump"
 ```
 
 Probar la restauración antes de usar datos reales. No ejecutar migraciones destructivas en producción sin autorización y backup verificado.

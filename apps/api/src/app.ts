@@ -1,10 +1,24 @@
 import type { DatabaseStatus, HealthResponse } from '@rrhh/contracts';
 import express, { type Express } from 'express';
+import type { Pool } from 'pg';
+import { createAuthenticate } from './modules/auth/auth.middleware.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { createAuditRouter } from './modules/audit/audit.routes.js';
+import { createDepartmentsRouter } from './modules/organization/departments.routes.js';
+import { createEmployeesRouter } from './modules/organization/employees.routes.js';
+import { createUsersRouter } from './modules/users/users.routes.js';
 import { errorHandler, notFoundHandler } from './middlewares/errors.js';
 import { requestLogger } from './middlewares/request-logger.js';
 
 export interface AppDependencies {
   checkDatabase: () => Promise<DatabaseStatus>;
+  pool?: Pool | null;
+  jwtSecret?: string;
+  accessTokenTtlSeconds?: number;
+  refreshTokenTtlSeconds?: number;
+  cookieSecure?: boolean;
+  now?: () => Date;
 }
 
 export function createApp(deps: AppDependencies): Express {
@@ -28,6 +42,42 @@ export function createApp(deps: AppDependencies): Express {
       next(error);
     }
   });
+
+  if (deps.pool && deps.jwtSecret) {
+    const pool = deps.pool;
+    const authenticate = createAuthenticate(pool, deps.jwtSecret);
+    const authService = new AuthService({
+      pool,
+      jwtSecret: deps.jwtSecret,
+      accessTtlSeconds: deps.accessTokenTtlSeconds ?? 900,
+      refreshTtlSeconds: deps.refreshTokenTtlSeconds ?? 7 * 24 * 60 * 60,
+      cookieSecure: deps.cookieSecure,
+      now: deps.now,
+    });
+    app.use('/api/auth', createAuthRouter(authService, authenticate));
+    app.use('/api/users', createUsersRouter(pool, authenticate));
+    app.use('/api/departments', createDepartmentsRouter(pool, authenticate));
+    app.use('/api/employees', createEmployeesRouter(pool, authenticate));
+    app.use('/api/audit-logs', createAuditRouter(pool, authenticate));
+  } else {
+    const prefixes = [
+      '/api/auth',
+      '/api/users',
+      '/api/departments',
+      '/api/employees',
+      '/api/audit-logs',
+    ];
+    for (const prefix of prefixes) {
+      app.use(prefix, (_req, res) => {
+        res.status(503).json({
+          error: {
+            code: 'DATABASE_UNAVAILABLE',
+            message: 'Servicio no disponible: base de datos o autenticación no configurada',
+          },
+        });
+      });
+    }
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

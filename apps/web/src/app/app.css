@@ -1,34 +1,3 @@
-.shell {
-  min-height: 100vh;
-}
-
-.shell__header {
-  background: linear-gradient(135deg, #0b3d5c 0%, #145c7c 100%);
-  color: #ffffff;
-  padding: 2rem 1.5rem 1.75rem;
-}
-
-.shell__eyebrow {
-  margin: 0 0 0.5rem;
-  font-size: 0.8rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  opacity: 0.85;
-}
-
-.shell__header h1 {
-  margin: 0;
-  font-size: clamp(1.5rem, 2.5vw, 2.1rem);
-  font-weight: 600;
-}
-
-.shell__subtitle {
-  margin: 0.4rem 0 0;
-  opacity: 0.9;
-}
-
-.shell__content {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 2rem 1.5rem;
+:host {
+  display: block;
 }

@@ -1,0 +1,104 @@
+<div class="shell">
+  <header class="shell__header">
+    <div class="shell__brand">
+      <p class="shell__eyebrow">AGEMED · Recursos Humanos</p>
+      <h1>Sistema de Gestión de Recursos Humanos</h1>
+      <p class="shell__subtitle">Boletas de permiso y vacaciones</p>
+    </div>
+
+    @if (auth.user(); as user) {
+      <div class="shell__user">
+        <div class="shell__user-data">
+          <strong>{{ user.firstName }} {{ user.lastName }}</strong>
+          <span>{{ user.email }}</span>
+        </div>
+        <div class="shell__roles">
+          @for (role of user.roles; track role) {
+            <p-tag [value]="roleLabels[role]" severity="info" />
+          }
+        </div>
+        <div class="shell__user-actions">
+          <p-button
+            label="Cambiar contraseña"
+            icon="pi pi-key"
+            size="small"
+            severity="secondary"
+            (onClick)="openPasswordDialog()"
+          />
+          <p-button label="Salir" icon="pi pi-sign-out" size="small" (onClick)="logout()" />
+        </div>
+      </div>
+    }
+  </header>
+
+  <nav class="shell__nav" aria-label="Navegación principal">
+    <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Inicio</a>
+    <a routerLink="/funcionarios" routerLinkActive="active">Funcionarios</a>
+    @if (auth.hasPermission('departments.read')) {
+      <a routerLink="/unidades" routerLinkActive="active">Unidades</a>
+    }
+    @if (auth.hasPermission('hierarchy.write')) {
+      <a routerLink="/jerarquias" routerLinkActive="active">Jerarquías</a>
+    }
+    @if (auth.hasPermission('users.manage')) {
+      <a routerLink="/usuarios" routerLinkActive="active">Usuarios y roles</a>
+    }
+  </nav>
+
+  <main class="shell__content">
+    <router-outlet />
+  </main>
+
+  <p-dialog
+    header="Cambiar contraseña"
+    [visible]="passwordDialogVisible()"
+    (visibleChange)="passwordDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '430px' }"
+  >
+    <form class="form-grid" (ngSubmit)="changePassword()">
+      <div class="field">
+        <label for="currentPassword">Contraseña actual</label>
+        <input
+          pInputText
+          id="currentPassword"
+          name="currentPassword"
+          type="password"
+          autocomplete="current-password"
+          [ngModel]="currentPassword()"
+          (ngModelChange)="currentPassword.set($event)"
+        />
+      </div>
+      <div class="field">
+        <label for="newPassword">Nueva contraseña (8 a 128 caracteres)</label>
+        <input
+          pInputText
+          id="newPassword"
+          name="newPassword"
+          type="password"
+          autocomplete="new-password"
+          [ngModel]="newPassword()"
+          (ngModelChange)="newPassword.set($event)"
+        />
+      </div>
+      @if (passwordError(); as message) {
+        <p class="error">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Actualizar contraseña"
+          icon="pi pi-check"
+          [loading]="passwordSubmitting()"
+          (onClick)="changePassword()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="passwordDialogVisible.set(false)"
+        />
+      </div>
+      <p class="muted">Al cambiar la contraseña se cierran todas las sesiones activas.</p>
+    </form>
+  </p-dialog>
+</div>

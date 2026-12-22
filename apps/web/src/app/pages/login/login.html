@@ -1,0 +1,50 @@
+<div class="login">
+  <div class="login__brand">
+    <p class="login__eyebrow">AGEMED · Recursos Humanos</p>
+    <h1>Sistema de Gestión de Recursos Humanos</h1>
+    <p class="login__subtitle">Boletas de permiso y vacaciones</p>
+  </div>
+
+  <p-card header="Iniciar sesión">
+    <form class="form-grid" (ngSubmit)="submit()">
+      <div class="field">
+        <label for="login-email">Correo electrónico</label>
+        <input
+          pInputText
+          id="login-email"
+          name="email"
+          type="email"
+          autocomplete="username"
+          [(ngModel)]="email"
+        />
+      </div>
+
+      <div class="field">
+        <label for="login-password">Contraseña</label>
+        <input
+          pInputText
+          id="login-password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          [(ngModel)]="password"
+        />
+      </div>
+
+      @if (error(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <p-button
+        label="Ingresar"
+        icon="pi pi-sign-in"
+        [loading]="loading()"
+        (onClick)="submit()"
+      />
+    </form>
+
+    <p class="muted">
+      Acceso restringido a personal autorizado. Los intentos fallidos quedan auditados.
+    </p>
+  </p-card>
+</div>

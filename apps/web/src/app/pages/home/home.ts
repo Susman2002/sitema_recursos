@@ -3,6 +3,7 @@ import type { HealthResponse } from '@rrhh/contracts';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { TagModule } from 'primeng/tag';
+import { AuthService } from '../../core/auth.service';
 import { HealthService } from '../../core/health.service';
 
 type TagSeverity = 'success' | 'warn' | 'danger';
@@ -15,6 +16,7 @@ type TagSeverity = 'success' | 'warn' | 'danger';
 })
 export class Home implements OnInit {
   private readonly healthService = inject(HealthService);
+  protected readonly auth = inject(AuthService);
 
   protected readonly health = signal<HealthResponse | null>(null);
   protected readonly loading = signal(false);

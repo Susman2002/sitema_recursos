@@ -1,8 +1,8 @@
 # API — `GET /api/health`
 
-**Etapa:** 1 (esqueleto)
+**Etapa:** 1 (esqueleto); vigente en Etapa 2
 **Método:** GET
-**Autenticación:** no requerida en Etapa 1 (pendiente definir en Etapa 2)
+**Autenticación:** no requerida (endpoint público de salud)
 
 ## Respuesta 200
 

@@ -5,16 +5,25 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
 **Stack:** Angular 21 + PrimeNG 21, Express 5 + Node.js + TypeScript, PostgreSQL 17.
 **Entorno:** local nativo (sin Docker, según `AGENTS.md`).
 
-## Estado actual: Etapa 1 completada
+## Estado actual: Etapa 2 completada
 
 - Monorepo con `npm workspaces`.
-- API Express con `GET /api/health` y manejo global de errores/logging.
-- Web Angular 21 con PrimeNG, proxy `/api` hacia la API y cliente HTTP tipado.
+- API Express 5 con `pg` directo, SQL parametrizado y migraciones versionadas.
+- Autenticación: hash `scrypt` nativo, JWT HS256 con expiración, refresh token opaco rotado en
+  cookie `HttpOnly`/`SameSite=Strict`, bloqueo temporal por intentos fallidos y cambio de
+  contraseña que invalida sesiones.
+- Control de acceso backend por rol y por recurso (`ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`),
+  con `ADMIN` ≠ `RRHH`.
+- Gestión de usuarios/roles, unidades organizacionales, funcionarios (con historial laboral) y
+  jerarquía de superior inmediato con vigencia e historial.
+- Auditoría de acciones sensibles en `audit_logs` (`GET /api/audit-logs` solo con `audit.read`).
+- Web Angular 21 + PrimeNG 21: login, layout autenticado, navegación por permisos y pantallas de
+  usuarios, unidades, funcionarios y jerarquías.
 - Contratos HTTP compartidos en `@rrhh/contracts`.
-- Runner de migraciones SQL con `schema_migrations` y migración base `0001_base.sql`.
-- Documentación de la Etapa 0 (estado inicial, matriz de requisitos, pendientes y ADR).
+- Migraciones `0001_base.sql` y `0002_etapa2_identidad_organizacion.sql`; semillas demo de
+  desarrollo idempotentes (bloqueadas en producción).
 
-Ver detalle en [`Etapa1.md`](./Etapa1.md).
+Ver detalle en [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 
 ## Requisitos del entorno
 
@@ -29,11 +38,12 @@ Ver detalle en [`Etapa1.md`](./Etapa1.md).
 ├── AGENTS.md
 ├── PLAN_DESARROLLO_AGENTES_IA.md
 ├── Etapa1.md
+├── Etapa2.md
 ├── package.json
 ├── scripts/dev.mjs
 ├── apps/
 │   ├── api/                  # Express 5 + TypeScript (puerto 3000)
-│   │   ├── migrations/       # Migraciones SQL versionadas
+│   │   ├── migrations/       # Migraciones SQL versionadas (0001, 0002)
 │   │   ├── src/
 │   │   └── tests/
 │   └── web/                  # Angular 21 + PrimeNG (puerto 4200)
@@ -41,9 +51,9 @@ Ver detalle en [`Etapa1.md`](./Etapa1.md).
 ├── packages/
 │   └── contracts/            # Tipos HTTP compartidos (@rrhh/contracts)
 └── docs/
-    ├── api/
-    ├── arquitectura/
-    ├── decisiones/
+    ├── api/                  # Contratos de la API (auth, usuarios, unidades, funcionarios, auditoría)
+    ├── arquitectura/         # Estado inicial y modelo de datos Etapa 2
+    ├── decisiones/           # ADR-001, ADR-002 y ADR-003
     ├── operacion/
     └── requisitos/
 ```
@@ -52,11 +62,15 @@ Ver detalle en [`Etapa1.md`](./Etapa1.md).
 
 ```powershell
 npm install
-Copy-Item .env.example .env   # opcional; completar DATABASE_URL para conectar PostgreSQL
+Copy-Item .env.example .env   # completar DATABASE_URL y JWT_SECRET (mín. 32 caracteres)
+npm run migrate -w api        # aplica migraciones SQL pendientes
+npm run seed:dev -w api       # opcional: datos demo solo desarrollo
 ```
 
-No versionar `.env`. Si `DATABASE_URL` no está definida, la API funciona y `/api/health`
-informa `database.status = "not_configured"`.
+No versionar `.env`. Si `DATABASE_URL` no está definida, la API arranca y `/api/health`
+informa `database.status = "not_configured"`; los endpoints de negocio responden
+`503 DATABASE_UNAVAILABLE`. Si falta `JWT_SECRET` (o mide menos de 32 caracteres), la API no
+arranca.
 
 ## Desarrollo
 
@@ -68,6 +82,8 @@ npm run dev:web    # solo web
 
 - Web: http://localhost:4200 (el proxy `/api` redirige a http://localhost:3000).
 - API: http://localhost:3000/api/health.
+- Credenciales demo locales (dominio `.test`) en
+  [`docs/operacion/base-de-datos-local.md`](./docs/operacion/base-de-datos-local.md).
 
 ## Scripts raíz
 
@@ -80,6 +96,7 @@ npm run dev:web    # solo web
 | `npm run format`    | Prettier sobre todo el repositorio                       |
 | `npm test`          | Pruebas de API y web                                     |
 | `npm run migrate -w api` | Aplica migraciones SQL pendientes (requiere `.env`) |
+| `npm run seed:dev -w api` | Carga semillas demo de desarrollo (bloqueado en producción) |
 
 ## Base de datos
 
@@ -95,10 +112,14 @@ en transacción y se registra en `schema_migrations`.
 
 ## Documentación
 
+- [`Etapa1.md`](./Etapa1.md) · [`Etapa2.md`](./Etapa2.md)
 - [`docs/arquitectura/estado-inicial.md`](./docs/arquitectura/estado-inicial.md)
+- [`docs/arquitectura/modelo-datos-etapa2.md`](./docs/arquitectura/modelo-datos-etapa2.md)
 - [`docs/requisitos/matriz-requisitos.md`](./docs/requisitos/matriz-requisitos.md)
 - [`docs/requisitos/pendientes-rrhh.md`](./docs/requisitos/pendientes-rrhh.md)
 - [`docs/decisiones/ADR-001-monorepo-npm-local-nativo.md`](./docs/decisiones/ADR-001-monorepo-npm-local-nativo.md)
 - [`docs/decisiones/ADR-002-api-contratos.md`](./docs/decisiones/ADR-002-api-contratos.md)
-- [`docs/api/health.md`](./docs/api/health.md)
+- [`docs/decisiones/ADR-003-acceso-datos-auth-nativa.md`](./docs/decisiones/ADR-003-acceso-datos-auth-nativa.md)
+- [`docs/api/README.md`](./docs/api/README.md) (índice de contratos y matriz de acceso)
+- [`docs/api/health.md`](./docs/api/health.md) · [`auth.md`](./docs/api/auth.md) · [`users-roles.md`](./docs/api/users-roles.md) · [`departments.md`](./docs/api/departments.md) · [`employees-hierarchy.md`](./docs/api/employees-hierarchy.md) · [`audit.md`](./docs/api/audit.md)
 - [`docs/operacion/base-de-datos-local.md`](./docs/operacion/base-de-datos-local.md)

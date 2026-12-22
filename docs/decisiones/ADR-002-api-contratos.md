@@ -2,6 +2,7 @@
 
 **Estado:** Aceptado (con decisiones pendientes)
 **Fecha:** 21 de diciembre de 2026
+**Nota (22/12/2026):** las decisiones pendientes de acceso a datos y autenticación fueron resueltas en [`ADR-003-acceso-datos-auth-nativa.md`](./ADR-003-acceso-datos-auth-nativa.md) (`pg` directo y `node:crypto`, sin librerías nuevas).
 
 ## Contexto
 

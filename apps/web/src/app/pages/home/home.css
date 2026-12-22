@@ -1,3 +1,12 @@
+:host {
+  display: block;
+}
+
+.home {
+  display: grid;
+  gap: 1.25rem;
+}
+
 .status-row {
   display: flex;
   align-items: center;
@@ -16,7 +25,9 @@
   color: #52606d;
 }
 
-.error {
-  color: #b42318;
-  font-weight: 500;
+.badge-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-top: 0.5rem;
 }

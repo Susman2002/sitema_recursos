@@ -4,7 +4,8 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const startedAt = Date.now();
   res.on('finish', () => {
     const elapsedMs = Date.now() - startedAt;
-    console.log(`[api] ${req.method} ${req.originalUrl} ${res.statusCode} ${elapsedMs}ms`);
+    const pathOnly = req.originalUrl.split('?')[0];
+    console.log(`[api] ${req.method} ${pathOnly} ${res.statusCode} ${elapsedMs}ms`);
   });
   next();
 }

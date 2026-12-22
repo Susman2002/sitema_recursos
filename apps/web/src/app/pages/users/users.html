@@ -1,0 +1,177 @@
+<p-card>
+  <div class="toolbar">
+    <h2>Usuarios y roles</h2>
+    <p-button label="Nuevo usuario" icon="pi pi-plus" (onClick)="openCreate()" />
+  </div>
+
+  <p class="muted">
+    Solo el rol ADMIN puede gestionar usuarios. Los cambios de rol se aplican de inmediato en el
+    backend.
+  </p>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando usuarios…</p>
+  } @else if (users().length === 0) {
+    <p class="empty-state">No hay usuarios registrados.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Nombre</th>
+            <th>Correo</th>
+            <th>Roles</th>
+            <th>Estado</th>
+            <th>Último ingreso</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (user of users(); track user.id) {
+            <tr>
+              <td>{{ user.firstName }} {{ user.lastName }}</td>
+              <td>{{ user.email }}</td>
+              <td>
+                <div class="badge-list">
+                  @for (role of user.roles; track role) {
+                    <p-tag [value]="role" severity="info" />
+                  }
+                </div>
+              </td>
+              <td>
+                <p-tag
+                  [value]="user.active ? 'Activo' : 'Inactivo'"
+                  [severity]="user.active ? 'success' : 'danger'"
+                />
+              </td>
+              <td>{{ formatDate(user.lastLoginAt) }}</td>
+              <td>
+                <div class="actions">
+                  <p-button
+                    label="Editar"
+                    icon="pi pi-pencil"
+                    size="small"
+                    severity="secondary"
+                    (onClick)="openEdit(user)"
+                  />
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-dialog
+  [header]="form.id ? 'Editar usuario' : 'Nuevo usuario'"
+  [visible]="dialogVisible()"
+  (visibleChange)="dialogVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '540px' }"
+>
+  <form class="form-grid" (ngSubmit)="save()">
+    <div class="form-row">
+      <div class="field">
+        <label for="user-first-name">Nombres</label>
+        <input
+          pInputText
+          id="user-first-name"
+          name="firstName"
+          [(ngModel)]="form.firstName"
+          maxlength="100"
+        />
+      </div>
+      <div class="field">
+        <label for="user-last-name">Apellidos</label>
+        <input
+          pInputText
+          id="user-last-name"
+          name="lastName"
+          [(ngModel)]="form.lastName"
+          maxlength="100"
+        />
+      </div>
+    </div>
+
+    <div class="field">
+      <label for="user-email">Correo electrónico</label>
+      <input
+        pInputText
+        id="user-email"
+        name="email"
+        type="email"
+        [(ngModel)]="form.email"
+        [disabled]="form.id !== null"
+      />
+    </div>
+
+    @if (form.id === null) {
+      <div class="field">
+        <label for="user-password">Contraseña inicial (mínimo 8 caracteres)</label>
+        <input
+          pInputText
+          id="user-password"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          [(ngModel)]="form.password"
+        />
+      </div>
+    } @else {
+      <p class="muted">
+        El correo no se modifica. Para cambiar la contraseña, el usuario debe usar la opción
+        «Cambiar contraseña».
+      </p>
+    }
+
+    <div class="field">
+      <label>Roles</label>
+      <div class="checks">
+        @for (role of roles(); track role.code) {
+          <label>
+            <input
+              type="checkbox"
+              [checked]="form.roles.includes(role.code)"
+              (change)="toggleRole(role.code, $any($event.target).checked)"
+            />
+            {{ role.name }} ({{ role.code }})
+          </label>
+        }
+      </div>
+    </div>
+
+    @if (form.id !== null) {
+      <div class="checks">
+        <label>
+          <input type="checkbox" name="active" [(ngModel)]="form.active" />
+          Usuario activo
+        </label>
+      </div>
+    }
+
+    @if (formError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+
+    <div class="actions">
+      <p-button
+        label="Guardar"
+        icon="pi pi-check"
+        [loading]="submitting()"
+        (onClick)="save()"
+      />
+      <p-button
+        label="Cancelar"
+        severity="secondary"
+        [text]="true"
+        (onClick)="dialogVisible.set(false)"
+      />
+    </div>
+  </form>
+</p-dialog>
