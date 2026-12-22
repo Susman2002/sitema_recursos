@@ -2,7 +2,7 @@
 
 **Estados:** `CONFIRMADA` (regla aprobada), `CONFIGURABLE` (parámetro administrable), `PENDIENTE_RRHH` (no se implementa como norma definitiva).
 **Fuentes:** `AGENTS.md` (prevalece) y `PLAN_DESARROLLO_AGENTES_IA.md` v1.1.
-**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapa 2 en [`Etapa2.md`](../../Etapa2.md).
+**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapas 2 y 3 en [`Etapa2.md`](../../Etapa2.md) y [`Etapa3.md`](../../Etapa3.md).
 
 ## Requisitos funcionales y reglas de negocio
 
@@ -66,7 +66,7 @@
 | --- | --- | --- | --- |
 | 1 (completada) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
 | 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
-| 3 | RN-001..008 | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación |
+| 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación, políticas `EXCLUIR`/`BLOQUEAR`/`null` |
 | 4 | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas | Concurrencia PostgreSQL, idempotencia |
 | 5 | RF-007..010, RN-009, RN-015..017 | Boletas de los cuatro tipos | Unitarias por tipo, límites y bloqueos |
 | 6 | RN-012..014, RF-011 | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
@@ -97,3 +97,31 @@ pendientes de RR. HH. ni funcionalidades de etapas posteriores.
 **Fuera de alcance de Etapa 2:** boletas (RF-004..012 en su mayoría), saldos/devengamiento,
 horarios, calendario/feriados, QR, adjuntos, reprogramaciones, correlativos y reportes. Las reglas
 `RN-*` de esas etapas no se activaron.
+
+## Avance de implementación — Etapa 3 (22/12/2026)
+
+Alcance implementado y verificado en `Etapa3.md` (rama `etapa-3`), migración
+`0003_etapa3_parametrizacion.sql` aplicada en `rrhh_sistema_dev`. Las reglas pendientes de
+RR. HH. **no** se resolvieron por inferencia: quedaron configurables, bloqueadas o desactivadas.
+
+| Requisito / regla | Estado en Etapa 3 | Evidencia |
+| --- | --- | --- |
+| RF-004 Registro CAS con evidencia e historial | Implementado | `POST/GET /api/employees/:id/cas-records`; actualiza antigüedad y agrega `employment_records` en la misma transacción; auditoría `cas.create`; ficha web |
+| RN-001 Escala 15/20/30 con fronteras exactas | Implementado como `CONFIGURABLE` con estado `PENDING_RRHH` | Versión base v1 vigente desde `2000-01-01`; pruebas de fronteras de 1, 2 y 5 años (día anterior/exacto/siguiente); `<1` sin derecho (pendiente #11); `>10` sigue 30 sin bonos |
+| RN-002 Tramos/tasas administrables con vigencia e historial | Implementado | `POST /api/vacation-rules/entitlements` y `/accrual` con vigencia no pasada, unicidad y nuevas versiones `PENDING_RRHH`; no alteran el pasado |
+| RN-003 Devengamiento diario L–V; tasa y redondeo definidos por RRHH | `PENDIENTE_RRHH`; motor desactivado | `accrual_engine_enabled = false`; tasas propuestas registradas; simulador con `simulationOnly: true`, sin persistir saldos, con advertencias `0.0835 × 240 = 20.04` y `0.0625 × 261` |
+| RN-004 No conceder días futuros; conservar arrastre; libro auditable | Implementado base en carga inicial | `vacation_initial_balances` y `vacation_ledger` (`SALDO_INICIAL` + `ARRASTRE_INICIAL`); no se implementan consumos/reservas hasta Etapas 4–5 |
+| RF-005 Horarios individuales con vigencia e historial | Implementado | CRUD `/api/schedules`; asignaciones `/api/employees/:id/schedules` con vigencia, solapamiento y bloqueo de cambios estructurales en uso; ficha web |
+| RN-005 Medio día continuo/discontinuo/lactancia desde parámetros | Implementado | `halfDayMinutes = workMinutes / 2`; 4 h para 8 h y 3,5 h para lactancia de 7 h; validado en unitarias e integración |
+| RN-006 Estudiantil/docencia: franjas, reposición y tolerancia configurables; medio día no implementado | Implementado / `PENDIENTE_RRHH` (#6) | Segmentos `CLASES` + `JORNADA`, `classMinutes`, `replacementMinutes` (60 por defecto) y `markToleranceMinutes` (5 por defecto); `halfDayEnabled: false`, `halfDayMinutes: null` y motivo pendiente |
+| RF-006 Calendario laboral y feriados editables | Implementado | CRUD `/api/calendar/years` y `/holidays`, importación `/holidays/import`, consulta `/day`, `/range-check`, `/settings`; auditoría |
+| RN-007 Solo L–V; feriado no descuenta; bloqueo de permisos en feriados/fines de semana | Implementado | `range-check` con `PERMISO` bloquea sábados, domingos y feriados; feriado nunca resta en `EXCLUIR` |
+| RN-008 Feriado dentro de rango de vacaciones (`EXCLUIR`/`BLOQUEAR`) | Implementado como parámetro sin valor por defecto (`PENDIENTE_RRHH` #1) | `holiday_in_vacation_range_policy = NULL`; `NULL` bloquea rangos con feriados hábiles (`HOLIDAY_POLICY_UNDEFINED`); integración prueba `EXCLUIR`, `BLOQUEAR` y restaura `NULL` |
+| RNF-002 `NUMERIC/DECIMAL` para saldos y tasas | Implementado | Migración `0003` usa `NUMERIC(8,4)`, `NUMERIC(16,10)` y `NUMERIC(16,6)`; aritmética backend con `BigInt` escalado; sin `float/real` |
+| RNF-003 Migraciones versionadas | Implementado | `0003_etapa3_parametrizacion.sql` aplicada; runner `schema_migrations` |
+| RNF-005 Entorno local nativo | Implementado | Sin Docker ni dependencias nuevas |
+
+**Fuera de alcance de Etapa 3:** boletas, reservas/consumos de saldo, devengamiento automático,
+reprogramaciones, correlativos, QR, adjuntos y reportes de asistencia. El simulador no genera
+saldos definitivos. Los pendientes #1, #2, #6 y #10 permanecen abiertos y documentados en
+[`pendientes-rrhh.md`](./pendientes-rrhh.md).

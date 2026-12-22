@@ -1,0 +1,515 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Horarios de trabajo</h2>
+      <p class="muted">
+        Catálogo de tipos de horario con segmentos, tolerancias y medio día parametrizados.
+      </p>
+    </div>
+    @if (canWrite()) {
+      <p-button label="Nuevo horario" icon="pi pi-plus" (onClick)="openCreate()" />
+    }
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando horarios…</p>
+  } @else if (schedules().length === 0) {
+    <p class="empty-state">No hay horarios registrados.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Nombre</th>
+            <th>Tipo</th>
+            <th>Jornada</th>
+            <th>Medio día</th>
+            <th>Segmentos</th>
+            <th>Estado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (schedule of schedules(); track schedule.id) {
+            <tr>
+              <td>{{ schedule.code }}</td>
+              <td>
+                {{ schedule.name }}
+                @if (schedule.description) {
+                  <div class="muted">{{ schedule.description }}</div>
+                }
+              </td>
+              <td>{{ typeLabels[schedule.scheduleType] }}</td>
+              <td>{{ formatMinutes(schedule.workMinutes) }}</td>
+              <td>
+                @if (schedule.halfDayEnabled && schedule.halfDayMinutes !== null) {
+                  {{ formatMinutes(schedule.halfDayMinutes) }}
+                } @else {
+                  <p-tag value="Pendiente (#6)" severity="warn" />
+                }
+              </td>
+              <td>{{ segmentSummary(schedule) }}</td>
+              <td>
+                <p-tag
+                  [value]="schedule.active ? 'Activo' : 'Inactivo'"
+                  [severity]="schedule.active ? 'success' : 'danger'"
+                />
+              </td>
+              <td>
+                @if (canWrite()) {
+                  <div class="actions">
+                    <p-button
+                      label="Editar"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openEdit(schedule)"
+                    />
+                    <p-button
+                      label="Eliminar"
+                      icon="pi pi-trash"
+                      size="small"
+                      severity="danger"
+                      (onClick)="deleteSchedule(schedule)"
+                    />
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+@if (canWrite()) {
+  <p-card>
+    <div class="toolbar">
+      <div>
+        <h3>Asignaciones de horario por funcionario</h3>
+        <p class="muted">Cada asignación conserva vigencia e historial; los solapamientos se rechazan.</p>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="assignment-employee">Funcionario</label>
+        <select
+          id="assignment-employee"
+          name="assignmentEmployee"
+          [ngModel]="selectedEmployeeId"
+          (ngModelChange)="selectedEmployeeId = $event; selectEmployee()"
+        >
+          <option value="">Seleccione un funcionario</option>
+          @for (employee of employees(); track employee.id) {
+            <option [value]="employee.id">
+              {{ employee.institutionalId }} · {{ employee.lastName }}, {{ employee.firstName }}
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (selectedEmployeeId) {
+      <form class="form-grid" (ngSubmit)="assignSchedule()">
+        <div class="form-row">
+          <div class="field">
+            <label for="assignment-schedule">Horario</label>
+            <select
+              id="assignment-schedule"
+              name="scheduleId"
+              [(ngModel)]="assignmentForm.scheduleId"
+            >
+              <option value="">Seleccione un horario</option>
+              @for (schedule of activeScheduleOptions(); track schedule.id) {
+                <option [value]="schedule.id">
+                  {{ schedule.code }} · {{ schedule.name }}
+                </option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="assignment-from">Vigente desde</label>
+            <input
+              pInputText
+              id="assignment-from"
+              name="validFrom"
+              type="date"
+              [(ngModel)]="assignmentForm.validFrom"
+            />
+          </div>
+          <div class="field">
+            <label for="assignment-to">Vigente hasta (opcional)</label>
+            <input
+              pInputText
+              id="assignment-to"
+              name="validTo"
+              type="date"
+              [(ngModel)]="assignmentForm.validTo"
+            />
+          </div>
+        </div>
+        <div class="field">
+          <label for="assignment-notes">Notas (opcional)</label>
+          <input
+            pInputText
+            id="assignment-notes"
+            name="assignmentNotes"
+            maxlength="500"
+            [(ngModel)]="assignmentForm.notes"
+          />
+        </div>
+        @if (assignmentsError(); as message) {
+          <p class="error" role="alert">{{ message }}</p>
+        }
+        @if (assignmentsSuccess(); as message) {
+          <p class="success" role="status">{{ message }}</p>
+        }
+        <div class="actions">
+          <p-button
+            label="Asignar horario"
+            icon="pi pi-check"
+            [loading]="assignmentSubmitting()"
+            (onClick)="assignSchedule()"
+          />
+        </div>
+      </form>
+
+      <h3 class="section-title">Historial de asignaciones</h3>
+      @if (assignmentsLoading()) {
+        <p class="empty-state">Cargando asignaciones…</p>
+      } @else if (assignments().length === 0) {
+        <p class="empty-state">El funcionario no tiene asignaciones de horario.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Horario</th>
+                <th>Tipo</th>
+                <th>Desde</th>
+                <th>Hasta</th>
+                <th>Notas</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (assignment of assignments(); track assignment.id) {
+                <tr>
+                  <td>{{ assignment.scheduleCode }} · {{ assignment.scheduleName }}</td>
+                  <td>{{ typeLabels[assignment.scheduleType] }}</td>
+                  <td>{{ assignment.validFrom }}</td>
+                  <td>{{ assignment.validTo ?? 'Vigente' }}</td>
+                  <td>{{ assignment.notes ?? '—' }}</td>
+                  <td>
+                    <p-button
+                      label="Modificar vigencia"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openAssignmentEdit(assignment)"
+                    />
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    }
+  </p-card>
+}
+
+@if (canWrite()) {
+  <p-dialog
+    [header]="form.id ? 'Editar horario' : 'Nuevo horario'"
+    [visible]="dialogVisible()"
+    (visibleChange)="dialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '860px' }"
+  >
+    <form class="form-grid" (ngSubmit)="save()">
+      <div class="form-row">
+        <div class="field">
+          <label for="schedule-code">Código</label>
+          <input
+            pInputText
+            id="schedule-code"
+            name="code"
+            maxlength="30"
+            [disabled]="form.id !== null"
+            [(ngModel)]="form.code"
+          />
+        </div>
+        <div class="field">
+          <label for="schedule-name">Nombre</label>
+          <input
+            pInputText
+            id="schedule-name"
+            name="name"
+            maxlength="150"
+            [(ngModel)]="form.name"
+          />
+        </div>
+        <div class="field">
+          <label for="schedule-type">Tipo de horario</label>
+          <select
+            id="schedule-type"
+            name="scheduleType"
+            [ngModel]="form.scheduleType"
+            (ngModelChange)="form.scheduleType = $event; onScheduleTypeChange()"
+          >
+            @for (type of scheduleTypes; track type) {
+              <option [value]="type">{{ typeLabels[type] }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="schedule-description">Descripción (opcional)</label>
+        <input
+          pInputText
+          id="schedule-description"
+          name="description"
+          maxlength="500"
+          [(ngModel)]="form.description"
+        />
+      </div>
+
+      @if (form.scheduleType === 'DISCONTINUO') {
+        <div class="form-row">
+          <div class="field">
+            <label for="schedule-break">Descanso mínimo entre turnos (minutos)</label>
+            <input
+              pInputText
+              id="schedule-break"
+              name="breakMinutes"
+              type="number"
+              min="0"
+              max="720"
+              [(ngModel)]="form.breakMinutes"
+            />
+          </div>
+        </div>
+      }
+
+      @if (form.scheduleType === 'ESTUDIANTIL_DOCENCIA') {
+        <div class="form-row">
+          <div class="field">
+            <label for="schedule-class">Franja de clases (minutos)</label>
+            <input
+              pInputText
+              id="schedule-class"
+              name="classMinutes"
+              type="number"
+              min="0"
+              max="720"
+              [(ngModel)]="form.classMinutes"
+            />
+          </div>
+          <div class="field">
+            <label for="schedule-replacement">Reposición (minutos)</label>
+            <input
+              pInputText
+              id="schedule-replacement"
+              name="replacementMinutes"
+              type="number"
+              min="0"
+              max="720"
+              [(ngModel)]="form.replacementMinutes"
+            />
+          </div>
+          <div class="field">
+            <label for="schedule-tolerance">Tolerancia de marcado (minutos)</label>
+            <input
+              pInputText
+              id="schedule-tolerance"
+              name="markToleranceMinutes"
+              type="number"
+              min="0"
+              max="120"
+              [(ngModel)]="form.markToleranceMinutes"
+            />
+          </div>
+        </div>
+        <p class="muted">
+          Medio día para horario estudiantil/docencia pendiente de confirmación por RR. HH. (#6).
+        </p>
+      }
+
+      <div class="toolbar">
+        <strong>Segmentos</strong>
+        <p-button
+          label="Cargar segmentos sugeridos"
+          icon="pi pi-replay"
+          size="small"
+          severity="secondary"
+          (onClick)="applyTemplateSegments()"
+        />
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Tipo</th>
+              <th>Etiqueta</th>
+              <th>Inicio</th>
+              <th>Fin</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (segment of form.segments; track $index) {
+              <tr>
+                <td>
+                  <select
+                    [id]="'segment-type-' + $index"
+                    [name]="'segmentType' + $index"
+                    [(ngModel)]="segment.segmentType"
+                    aria-label="Tipo de segmento"
+                  >
+                    @for (type of segmentTypes; track type) {
+                      <option [value]="type">{{ segmentTypeLabels[type] }}</option>
+                    }
+                  </select>
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'segment-label-' + $index"
+                    [name]="'segmentLabel' + $index"
+                    maxlength="100"
+                    [(ngModel)]="segment.label"
+                    aria-label="Etiqueta del segmento"
+                  />
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'segment-start-' + $index"
+                    [name]="'segmentStart' + $index"
+                    type="time"
+                    [(ngModel)]="segment.startTime"
+                    aria-label="Hora de inicio"
+                  />
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'segment-end-' + $index"
+                    [name]="'segmentEnd' + $index"
+                    type="time"
+                    [(ngModel)]="segment.endTime"
+                    aria-label="Hora de fin"
+                  />
+                </td>
+                <td>
+                  <p-button
+                    label="Quitar"
+                    icon="pi pi-times"
+                    size="small"
+                    severity="danger"
+                    [disabled]="form.segments.length === 1"
+                    (onClick)="removeSegment($index)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="actions">
+        <p-button
+          label="Agregar segmento"
+          icon="pi pi-plus"
+          size="small"
+          severity="secondary"
+          (onClick)="addSegment()"
+        />
+      </div>
+
+      @if (form.id !== null) {
+        <div class="checks">
+          <label>
+            <input type="checkbox" name="active" [(ngModel)]="form.active" />
+            Horario activo
+          </label>
+        </div>
+      }
+
+      @if (formError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button label="Guardar" icon="pi pi-check" [loading]="submitting()" (onClick)="save()" />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="dialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    header="Modificar vigencia de asignación"
+    [visible]="assignmentEditVisible()"
+    (visibleChange)="assignmentEditVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '480px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveAssignmentEdit()">
+      <div class="field">
+        <label for="assignment-edit-to">Vigente hasta (vacío = vigente)</label>
+        <input
+          pInputText
+          id="assignment-edit-to"
+          name="editValidTo"
+          type="date"
+          [(ngModel)]="assignmentEdit.validTo"
+        />
+      </div>
+      <div class="field">
+        <label for="assignment-edit-notes">Notas</label>
+        <input
+          pInputText
+          id="assignment-edit-notes"
+          name="editNotes"
+          maxlength="500"
+          [(ngModel)]="assignmentEdit.notes"
+        />
+      </div>
+      @if (assignmentEditError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Guardar"
+          icon="pi pi-check"
+          [loading]="assignmentEditSubmitting()"
+          (onClick)="saveAssignmentEdit()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="assignmentEditVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+}

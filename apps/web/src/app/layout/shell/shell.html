@@ -40,6 +40,18 @@
     @if (auth.hasPermission('hierarchy.write')) {
       <a routerLink="/jerarquias" routerLinkActive="active">Jerarquías</a>
     }
+    @if (auth.hasPermission('schedules.read')) {
+      <a routerLink="/horarios" routerLinkActive="active">Horarios</a>
+    }
+    @if (auth.hasPermission('vacation-rules.read')) {
+      <a routerLink="/parametros" routerLinkActive="active">Parámetros</a>
+    }
+    @if (auth.hasPermission('calendar.read')) {
+      <a routerLink="/calendario" routerLinkActive="active">Calendario</a>
+    }
+    @if (auth.hasPermission('initial-balances.read')) {
+      <a routerLink="/saldos-iniciales" routerLinkActive="active">Saldos iniciales</a>
+    }
     @if (auth.hasPermission('users.manage')) {
       <a routerLink="/usuarios" routerLinkActive="active">Usuarios y roles</a>
     }

@@ -8,11 +8,15 @@ import {
   requirePermission,
   type AuthContext,
 } from '../auth/auth.middleware.js';
+import { CasService } from './cas.service.js';
 import { EmployeesService } from './employees.service.js';
+import { SchedulesService } from './schedules.service.js';
 
 export function createEmployeesRouter(pool: Pool, authenticate: RequestHandler): Router {
   const router = Router();
   const service = new EmployeesService(pool);
+  const schedulesService = new SchedulesService(pool);
+  const casService = new CasService(pool);
 
   router.use(authenticate);
 
@@ -63,6 +67,64 @@ export function createEmployeesRouter(pool: Pool, authenticate: RequestHandler):
         return;
       }
       res.status(200).json(await service.listSubordinates(auth.employeeId));
+    }),
+  );
+
+  router.get(
+    '/:id/schedules',
+    requirePermission('schedules.read'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      res.status(200).json(await schedulesService.listEmployeeAssignments(id));
+    }),
+  );
+
+  router.post(
+    '/:id/schedules',
+    requirePermission('schedules.write'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const assignment = await schedulesService.assignToEmployee(
+        getAuth(req).id,
+        id,
+        req.body,
+      );
+      res.status(201).json(assignment);
+    }),
+  );
+
+  router.patch(
+    '/:id/schedules/:assignmentId',
+    requirePermission('schedules.write'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const assignmentId = requiredUuid(req.params.assignmentId, 'assignmentId');
+      const assignment = await schedulesService.updateEmployeeAssignment(
+        getAuth(req).id,
+        id,
+        assignmentId,
+        req.body,
+      );
+      res.status(200).json(assignment);
+    }),
+  );
+
+  router.get(
+    '/:id/cas-records',
+    requirePermission('vacation-rules.read'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      res.status(200).json(await casService.list(id));
+    }),
+  );
+
+  router.post(
+    '/:id/cas-records',
+    requirePermission('vacation-rules.write'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const record = await casService.create(getAuth(req).id, id, req.body);
+      res.status(201).json(record);
     }),
   );
 

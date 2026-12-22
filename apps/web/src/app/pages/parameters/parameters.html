@@ -1,0 +1,748 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Parámetros de vacaciones</h2>
+      <p class="muted">
+        Escalas de antigüedad, CAS, tasas de devengamiento y simulador. Las reglas pendientes de
+        RR. HH. no se aplican como norma definitiva.
+      </p>
+    </div>
+    <div class="actions">
+      <p-button
+        label="Escala de derechos"
+        icon="pi pi-list"
+        size="small"
+        [severity]="activeTab() === 'entitlements' ? 'primary' : 'secondary'"
+        (onClick)="setTab('entitlements')"
+      />
+      <p-button
+        label="Tasas y devengamiento"
+        icon="pi pi-percentage"
+        size="small"
+        [severity]="activeTab() === 'accrual' ? 'primary' : 'secondary'"
+        (onClick)="setTab('accrual')"
+      />
+      <p-button
+        label="Simulador"
+        icon="pi pi-calculator"
+        size="small"
+        [severity]="activeTab() === 'simulator' ? 'primary' : 'secondary'"
+        (onClick)="setTab('simulator')"
+      />
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  @if (loading()) {
+    <p class="empty-state">Cargando parámetros…</p>
+  }
+</p-card>
+
+@if (activeTab() === 'entitlements') {
+  <p-card>
+    <div class="toolbar">
+      <div>
+        <h3>Escala de derechos por antigüedad</h3>
+        <p class="muted">
+          Fronteras exactas: 1 año = 15 días; 2 años = 20 días; 5 años = 30 días; más de 10 años
+          conserva 30 días sin bonos. Tramos configurables con vigencia e historial.
+        </p>
+      </div>
+      @if (canWrite()) {
+        <p-button
+          label="Nueva versión de escala"
+          icon="pi pi-plus"
+          (onClick)="openEntitlementCreate()"
+        />
+      }
+    </div>
+
+    @if (entitlements().length === 0) {
+      <p class="empty-state">No hay versiones de escala registradas.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Versión</th>
+              <th>Vigente desde</th>
+              <th>Estado</th>
+              <th>Respaldo</th>
+              <th>Tramos</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (version of entitlements(); track version.id) {
+              <tr>
+                <td>v{{ version.versionNumber }}</td>
+                <td>{{ version.effectiveFrom }}</td>
+                <td>
+                  <p-tag
+                    [value]="versionStatusLabel(version.status)"
+                    [severity]="version.status === 'PENDING_RRHH' ? 'warn' : 'success'"
+                  />
+                </td>
+                <td>
+                  {{ version.sourceReference }}
+                  @if (version.notes) {
+                    <div class="muted">{{ version.notes }}</div>
+                  }
+                </td>
+                <td>
+                  @for (range of version.ranges; track range.id) {
+                    <div>
+                      {{ range.minYears }} {{ range.maxYears === null ? 'o más' : 'a < ' + range.maxYears }}
+                      años → <strong>{{ range.annualDays }} días</strong>
+                    </div>
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </p-card>
+
+  <p-card>
+    <h3>Evaluar derecho por fecha</h3>
+    <p class="muted">
+      Consulta la versión vigente a la fecha indicada y devuelve el derecho anual aplicable.
+    </p>
+    <form class="form-grid" (ngSubmit)="evaluate()">
+      <div class="form-row">
+        <div class="field">
+          <label for="eval-seniority">Fecha reconocida de antigüedad</label>
+          <input
+            pInputText
+            id="eval-seniority"
+            name="evalSeniority"
+            type="date"
+            [(ngModel)]="evaluationForm.recognizedSeniorityDate"
+          />
+        </div>
+        <div class="field">
+          <label for="eval-as-of">Fecha de evaluación (opcional)</label>
+          <input
+            pInputText
+            id="eval-as-of"
+            name="evalAsOf"
+            type="date"
+            [(ngModel)]="evaluationForm.asOfDate"
+          />
+        </div>
+      </div>
+      @if (evaluationError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Evaluar"
+          icon="pi pi-search"
+          [loading]="evaluationLoading()"
+          (onClick)="evaluate()"
+        />
+      </div>
+    </form>
+
+    @if (evaluation(); as result) {
+      <h3 class="section-title">Resultado</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <tbody>
+            <tr>
+              <th>Antigüedad reconocida</th>
+              <td>{{ result.recognizedSeniorityDate }}</td>
+            </tr>
+            <tr>
+              <th>Fecha evaluada</th>
+              <td>{{ result.asOfDate }}</td>
+            </tr>
+            <tr>
+              <th>Años cumplidos</th>
+              <td>{{ result.completedYears }}</td>
+            </tr>
+            <tr>
+              <th>Derecho anual</th>
+              <td>
+                @if (result.entitlementDays !== null) {
+                  <strong>{{ result.entitlementDays }} días</strong>
+                } @else {
+                  Sin derecho definido
+                }
+              </td>
+            </tr>
+            <tr>
+              <th>Versión aplicada</th>
+              <td>
+                @if (result.versionNumber !== null) {
+                  v{{ result.versionNumber }}
+                  @if (result.ruleStatus) {
+                    <p-tag
+                      [value]="versionStatusLabel(result.ruleStatus)"
+                      [severity]="result.ruleStatus === 'PENDING_RRHH' ? 'warn' : 'success'"
+                    />
+                  }
+                } @else {
+                  —
+                }
+              </td>
+            </tr>
+            @if (result.pendingReason) {
+              <tr>
+                <th>Pendiente / motivo</th>
+                <td>{{ result.pendingReason }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (result.warnings.length > 0) {
+        <ul class="muted">
+          @for (warning of result.warnings; track warning) {
+            <li>{{ warning }}</li>
+          }
+        </ul>
+      }
+    }
+  </p-card>
+}
+
+@if (activeTab() === 'accrual') {
+  @if (accrual(); as overview) {
+    <p-card>
+      <div class="toolbar">
+        <div>
+          <h3>Tasas diarias de devengamiento</h3>
+          <p class="muted">
+            Motor de devengamiento automático:
+            <strong>{{ overview.engineEnabled ? 'activo' : 'desactivado' }}</strong>.
+            {{ overview.enginePendingReason }}
+          </p>
+        </div>
+        @if (canWrite()) {
+          <p-button
+            label="Nueva versión de tasas"
+            icon="pi pi-plus"
+            (onClick)="openAccrualCreate()"
+          />
+        }
+      </div>
+
+      <ul class="muted">
+        @for (warning of overview.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+      <p class="muted">{{ overview.precisionNote }}</p>
+
+      @if (overview.versions.length === 0) {
+        <p class="empty-state">No hay versiones de tasas registradas.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Versión</th>
+                <th>Vigente desde</th>
+                <th>Estado</th>
+                <th>Respaldo</th>
+                <th>Tasas por día laborable</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (version of overview.versions; track version.id) {
+                <tr>
+                  <td>v{{ version.versionNumber }}</td>
+                  <td>{{ version.effectiveFrom }}</td>
+                  <td>
+                    <p-tag
+                      [value]="versionStatusLabel(version.status)"
+                      [severity]="version.status === 'PENDING_RRHH' ? 'warn' : 'success'"
+                    />
+                  </td>
+                  <td>
+                    {{ version.sourceReference }}
+                    @if (version.notes) {
+                      <div class="muted">{{ version.notes }}</div>
+                    }
+                  </td>
+                  <td>
+                    @for (rate of version.rates; track rate.annualEntitlementDays) {
+                      <div>
+                        {{ rate.annualEntitlementDays }} días → <strong>{{ rate.dailyRate }}</strong>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </p-card>
+  }
+}
+
+@if (activeTab() === 'simulator') {
+  <p-card>
+    <h3>Simulador de devengamiento</h3>
+    <p class="muted">
+      Calcula días L–V descontando o marcando feriados según el calendario cargado. Es una
+      simulación: no persiste saldos y el motor automático permanece desactivado.
+    </p>
+
+    <form class="form-grid" (ngSubmit)="simulate()">
+      <div class="form-row">
+        <div class="field">
+          <label for="sim-seniority">Fecha reconocida de antigüedad</label>
+          <input
+            pInputText
+            id="sim-seniority"
+            name="simSeniority"
+            type="date"
+            [(ngModel)]="simulationForm.recognizedSeniorityDate"
+          />
+        </div>
+        <div class="field">
+          <label for="sim-from">Desde</label>
+          <input
+            pInputText
+            id="sim-from"
+            name="simFrom"
+            type="date"
+            [(ngModel)]="simulationForm.fromDate"
+          />
+        </div>
+        <div class="field">
+          <label for="sim-to">Hasta</label>
+          <input
+            pInputText
+            id="sim-to"
+            name="simTo"
+            type="date"
+            [(ngModel)]="simulationForm.toDate"
+          />
+        </div>
+        <div class="field">
+          <label for="sim-version">Versión de tasas (opcional)</label>
+          <select id="sim-version" name="simVersion" [(ngModel)]="simulationForm.versionId">
+            <option value="">Última vigente por fecha</option>
+            @if (accrual(); as overview) {
+              @for (version of overview.versions; track version.id) {
+                <option [value]="version.id">
+                  v{{ version.versionNumber }} · desde {{ version.effectiveFrom }}
+                </option>
+              }
+            }
+          </select>
+        </div>
+      </div>
+      @if (simulationError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Simular"
+          icon="pi pi-play"
+          [loading]="simulationLoading()"
+          (onClick)="simulate()"
+        />
+      </div>
+    </form>
+
+    @if (simulation(); as result) {
+      <h3 class="section-title">Resultado de la simulación</h3>
+      <p class="muted">
+        Modo: {{ result.versionMode === 'FIXED_VERSION' ? 'versión fija seleccionada' : 'última versión vigente por fecha' }} ·
+        Simulación sin persistencia (motor desactivado)
+      </p>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <tbody>
+            <tr>
+              <th>Rango simulado</th>
+              <td>{{ result.fromDate }} a {{ result.toDate }}</td>
+            </tr>
+            <tr>
+              <th>Días calendario / L–V</th>
+              <td>{{ result.totalCalendarDays }} / {{ result.totalWeekdays }}</td>
+            </tr>
+            <tr>
+              <th>Feriados L–V / días hábiles</th>
+              <td>{{ result.totalHolidayWeekdays }} / {{ result.totalBusinessDays }}</td>
+            </tr>
+            <tr>
+              <th>Devengado (solo L–V)</th>
+              <td><strong>{{ result.accruedWeekdaysOnly }} días</strong></td>
+            </tr>
+            <tr>
+              <th>Devengado (excluyendo feriados)</th>
+              <td><strong>{{ result.accruedExcludingHolidays }} días</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="section-title">Desglose mensual</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Mes</th>
+              <th>Días calendario</th>
+              <th>Días L–V</th>
+              <th>Feriados L–V</th>
+              <th>Días hábiles</th>
+              <th>Devengado L–V</th>
+              <th>Devengado sin feriados</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (month of result.months; track month.month) {
+              <tr>
+                <td>{{ month.month }}</td>
+                <td>{{ month.calendarDays }}</td>
+                <td>{{ month.weekdays }}</td>
+                <td>{{ month.holidayWeekdays }}</td>
+                <td>{{ month.businessDays }}</td>
+                <td>{{ month.accruedWeekdaysOnly }}</td>
+                <td>{{ month.accruedExcludingHolidays }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <h3 class="section-title">Tasas aplicadas</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Versión</th>
+              <th>Vigente desde</th>
+              <th>Derecho anual</th>
+              <th>Tasa diaria</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rate of result.appliedRates; track rate.versionId + rate.annualEntitlementDays) {
+              <tr>
+                <td>v{{ rate.versionNumber }}</td>
+                <td>{{ rate.effectiveFrom }}</td>
+                <td>{{ rate.annualEntitlementDays }} días</td>
+                <td>{{ rate.dailyRate }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (result.holidaysUsed.length > 0) {
+        <h3 class="section-title">Feriados considerados</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Nombre</th>
+                <th>Oficial</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (holiday of result.holidaysUsed; track holiday.date) {
+                <tr>
+                  <td>{{ holiday.date }}</td>
+                  <td>{{ holiday.name }}</td>
+                  <td>
+                    <p-tag
+                      [value]="holiday.isOfficial ? 'Sí' : 'No'"
+                      [severity]="holiday.isOfficial ? 'success' : 'warn'"
+                    />
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <h3 class="section-title">Advertencias</h3>
+      <ul class="muted">
+        @for (warning of result.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+  </p-card>
+}
+
+@if (canWrite()) {
+  <p-dialog
+    header="Nueva versión de escala de derechos"
+    [visible]="entitlementDialogVisible()"
+    (visibleChange)="entitlementDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '760px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveEntitlementVersion()">
+      <div class="form-row">
+        <div class="field">
+          <label for="ent-effective">Vigente desde</label>
+          <input
+            pInputText
+            id="ent-effective"
+            name="entEffective"
+            type="date"
+            [(ngModel)]="entitlementForm.effectiveFrom"
+          />
+        </div>
+        <div class="field">
+          <label for="ent-source">Referencia de respaldo</label>
+          <input
+            pInputText
+            id="ent-source"
+            name="entSource"
+            maxlength="300"
+            [(ngModel)]="entitlementForm.sourceReference"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="ent-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="ent-notes"
+          name="entNotes"
+          maxlength="500"
+          [(ngModel)]="entitlementForm.notes"
+        />
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Desde años</th>
+              <th>Hasta años (vacío = sin límite)</th>
+              <th>Días anuales</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (range of entitlementForm.ranges; track $index) {
+              <tr>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'range-min-' + $index"
+                    [name]="'rangeMin' + $index"
+                    type="number"
+                    min="0"
+                    max="100"
+                    [(ngModel)]="range.minYears"
+                    aria-label="Antigüedad mínima"
+                  />
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'range-max-' + $index"
+                    [name]="'rangeMax' + $index"
+                    type="number"
+                    min="1"
+                    max="100"
+                    [(ngModel)]="range.maxYears"
+                    aria-label="Antigüedad máxima"
+                  />
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'range-days-' + $index"
+                    [name]="'rangeDays' + $index"
+                    maxlength="10"
+                    [(ngModel)]="range.annualDays"
+                    aria-label="Días anuales"
+                  />
+                </td>
+                <td>
+                  <p-button
+                    label="Quitar"
+                    icon="pi pi-times"
+                    size="small"
+                    severity="danger"
+                    [disabled]="entitlementForm.ranges.length === 1"
+                    (onClick)="removeRange($index)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <p-button
+          label="Agregar tramo"
+          icon="pi pi-plus"
+          size="small"
+          severity="secondary"
+          (onClick)="addRange()"
+        />
+      </div>
+
+      <p class="muted">
+        La nueva versión se registra como PENDING_RRHH. No modifica movimientos ni escalas
+        anteriores.
+      </p>
+
+      @if (entitlementFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Registrar versión"
+          icon="pi pi-check"
+          [loading]="entitlementSubmitting()"
+          (onClick)="saveEntitlementVersion()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="entitlementDialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    header="Nueva versión de tasas diarias"
+    [visible]="accrualDialogVisible()"
+    (visibleChange)="accrualDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '700px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveAccrualVersion()">
+      <div class="form-row">
+        <div class="field">
+          <label for="acc-effective">Vigente desde</label>
+          <input
+            pInputText
+            id="acc-effective"
+            name="accEffective"
+            type="date"
+            [(ngModel)]="accrualForm.effectiveFrom"
+          />
+        </div>
+        <div class="field">
+          <label for="acc-source">Referencia de respaldo</label>
+          <input
+            pInputText
+            id="acc-source"
+            name="accSource"
+            maxlength="300"
+            [(ngModel)]="accrualForm.sourceReference"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="acc-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="acc-notes"
+          name="accNotes"
+          maxlength="500"
+          [(ngModel)]="accrualForm.notes"
+        />
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Derecho anual (días)</th>
+              <th>Tasa diaria decimal</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (rate of accrualForm.rates; track $index) {
+              <tr>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'rate-days-' + $index"
+                    [name]="'rateDays' + $index"
+                    maxlength="10"
+                    [(ngModel)]="rate.annualEntitlementDays"
+                    aria-label="Derecho anual"
+                  />
+                </td>
+                <td>
+                  <input
+                    pInputText
+                    [id]="'rate-value-' + $index"
+                    [name]="'rateValue' + $index"
+                    maxlength="20"
+                    [(ngModel)]="rate.dailyRate"
+                    aria-label="Tasa diaria"
+                  />
+                </td>
+                <td>
+                  <p-button
+                    label="Quitar"
+                    icon="pi pi-times"
+                    size="small"
+                    severity="danger"
+                    [disabled]="accrualForm.rates.length === 1"
+                    (onClick)="removeRate($index)"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <p-button
+          label="Agregar tasa"
+          icon="pi pi-plus"
+          size="small"
+          severity="secondary"
+          (onClick)="addRate()"
+        />
+      </div>
+
+      <p class="muted">
+        Las tasas se registran como PENDING_RRHH; el motor de devengamiento permanece desactivado
+        hasta confirmación de fórmula, redondeo y topes (#2).
+      </p>
+
+      @if (accrualFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Registrar versión"
+          icon="pi pi-check"
+          [loading]="accrualSubmitting()"
+          (onClick)="saveAccrualVersion()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="accrualDialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+}

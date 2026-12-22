@@ -1,4 +1,4 @@
-# API — Auditoría (Etapa 2)
+# API — Auditoría (Etapa 3)
 
 **Base:** `/api/audit-logs`
 **Autenticación:** Bearer obligatorio.
@@ -44,6 +44,16 @@
 | `department.create`, `department.update` | `department` | Alta y modificación de unidades |
 | `employee.create`, `employee.update` | `employee` | Alta y modificación de funcionarios |
 | `employee.supervisor.assign`, `employee.supervisor.update` | `employee` | Asignación y cierre/ajuste de vigencia de superior |
+| `schedule.create`, `schedule.update`, `schedule.delete` | `work_schedule` | Alta, cambio de configuración/estado y baja de tipos de horario |
+| `employee.schedule.assign`, `employee.schedule.update` | `employee_schedule_assignment` | Asignación y cierre/ajuste de vigencia de horario individual |
+| `cas.create` | `cas_record` | Registro CAS de antigüedad reconocida con evidencia (actualiza antigüedad e historial laboral) |
+| `vacation_entitlement.create` | `vacation_entitlement_version` | Nueva versión de escala de derechos anuales (`PENDING_RRHH`) |
+| `vacation_accrual.create` | `vacation_accrual_version` | Nueva versión de tasas diarias propuestas (`PENDING_RRHH`) |
+| `calendar.year.create`, `calendar.year.update` | `work_calendar` | Gestión/año laboral |
+| `holiday.create`, `holiday.update`, `holiday.delete` | `holiday` | Feriado individual |
+| `holiday.import` | `work_calendar` | Importación/reemplazo de feriados de una gestión con referencia de fuente |
+| `calendar.settings.update` | `system_parameter` | Política de feriado en rangos de vacaciones (`EXCLUIR`/`BLOQUEAR`/`null`) |
+| `initial_balance.commit` | `initial_balance_import` | Confirmación atómica de importación de saldos iniciales (año, formato, filas, totales, `hasAuthorization`, `sourceReference`) |
 
 - `detail` contiene solo metadatos (campos modificados, roles, motivo, banderas como `sessionsRevoked`). **Nunca** incluye contraseñas, hashes, tokens, secretos ni identificadores sensibles completos.
 - Las acciones de negocio registran la auditoría dentro de la misma transacción que el cambio; si la transacción falla, no queda registro de éxito.

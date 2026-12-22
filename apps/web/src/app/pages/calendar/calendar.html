@@ -1,0 +1,565 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Calendario laboral y feriados</h2>
+      <p class="muted">
+        Solo de lunes a viernes son días laborables; los feriados nunca descuentan saldo. La
+        política de feriados dentro de vacaciones permanece pendiente (#1) hasta definición de
+        RR. HH.
+      </p>
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  <h3>Política de feriado dentro de un rango de vacaciones</h3>
+  @if (settings(); as current) {
+    <p class="muted">
+      Estado actual: <strong>{{ policyLabel(current.holidayInVacationRangePolicy) }}</strong>.
+      @if (current.holidayInVacationRangePolicy === null) {
+        Mientras no se defina, los rangos de vacaciones que contengan feriados hábiles quedan
+        bloqueados.
+      }
+      El motor de devengamiento está
+      <strong>{{ current.accrualEngineEnabled ? 'activo' : 'desactivado' }}</strong>.
+    </p>
+    <ul class="muted">
+      @for (note of current.notes; track note) {
+        <li>{{ note }}</li>
+      }
+    </ul>
+  }
+
+  @if (canWrite()) {
+    <div class="form-row">
+      <div class="field">
+        <label for="calendar-policy">Política configurable</label>
+        <select id="calendar-policy" name="policy" [ngModel]="policyModel()" (ngModelChange)="policyModel.set($event)">
+          <option value="">Sin definir (pendiente #1)</option>
+          <option value="EXCLUIR">EXCLUIR — no descuenta el feriado</option>
+          <option value="BLOQUEAR">BLOQUEAR — impide rangos con feriado</option>
+        </select>
+      </div>
+    </div>
+    @if (policyError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    <div class="actions">
+      <p-button
+        label="Guardar política"
+        icon="pi pi-check"
+        [loading]="savingPolicy()"
+        (onClick)="savePolicy()"
+      />
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Gestiones laborales</h3>
+      <p class="muted">Años laborales registrados con su historial de feriados.</p>
+    </div>
+    @if (canWrite()) {
+      <p-button label="Nueva gestión" icon="pi pi-plus" (onClick)="openYearCreate()" />
+    }
+  </div>
+
+  @if (loadingYears()) {
+    <p class="empty-state">Cargando gestiones…</p>
+  } @else if (years().length === 0) {
+    <p class="empty-state">No hay gestiones laborales registradas.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Año</th>
+            <th>Nombre</th>
+            <th>Feriados</th>
+            <th>Estado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (year of years(); track year.id) {
+            <tr>
+              <td>
+                <strong>{{ year.year }}</strong>
+                @if (selectedYear() === year.year) {
+                  <p-tag value="Seleccionada" severity="info" />
+                }
+              </td>
+              <td>
+                {{ year.name }}
+                @if (year.notes) {
+                  <div class="muted">{{ year.notes }}</div>
+                }
+              </td>
+              <td>{{ year.holidaysCount }}</td>
+              <td>
+                <p-tag
+                  [value]="year.active ? 'Activa' : 'Inactiva'"
+                  [severity]="year.active ? 'success' : 'danger'"
+                />
+              </td>
+              <td>
+                <div class="actions">
+                  <p-button
+                    label="Ver feriados"
+                    icon="pi pi-eye"
+                    size="small"
+                    severity="secondary"
+                    (onClick)="onYearChange(year.year)"
+                  />
+                  @if (canWrite()) {
+                    <p-button
+                      label="Editar"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openYearEdit(year)"
+                    />
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Feriados de la gestión seleccionada</h3>
+      @if (selectedYear() !== null) {
+        <p class="muted">Gestión {{ selectedYear() }} · la importación y edición quedan auditadas.</p>
+      }
+    </div>
+    @if (canWrite() && selectedYear() !== null) {
+      <div class="actions">
+        <p-button
+          label="Nuevo feriado"
+          icon="pi pi-plus"
+          (onClick)="openHolidayCreate()"
+        />
+        <p-button
+          label="Importar lista"
+          icon="pi pi-upload"
+          severity="secondary"
+          (onClick)="openImport()"
+        />
+      </div>
+    }
+  </div>
+
+  @if (selectedYear() === null) {
+    <p class="empty-state">Seleccione o cree una gestión laboral para administrar sus feriados.</p>
+  } @else if (loadingHolidays()) {
+    <p class="empty-state">Cargando feriados…</p>
+  } @else if (holidays().length === 0) {
+    <p class="empty-state">No hay feriados registrados en la gestión {{ selectedYear() }}.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Fecha</th>
+            <th>Nombre</th>
+            <th>Oficial</th>
+            <th>Notas</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (holiday of holidays(); track holiday.id) {
+            <tr>
+              <td>{{ holiday.date }}</td>
+              <td>{{ holiday.name }}</td>
+              <td>
+                <p-tag
+                  [value]="holiday.isOfficial ? 'Oficial' : 'No oficial'"
+                  [severity]="holiday.isOfficial ? 'success' : 'warn'"
+                />
+              </td>
+              <td>{{ holiday.notes ?? '—' }}</td>
+              <td>
+                @if (canWrite()) {
+                  <div class="actions">
+                    <p-button
+                      label="Editar"
+                      icon="pi pi-pencil"
+                      size="small"
+                      severity="secondary"
+                      (onClick)="openHolidayEdit(holiday)"
+                    />
+                    <p-button
+                      label="Eliminar"
+                      icon="pi pi-trash"
+                      size="small"
+                      severity="danger"
+                      (onClick)="deleteHoliday(holiday)"
+                    />
+                  </div>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <h3>Consultas de calendario y validación de rangos</h3>
+  <div class="form-row">
+    <div class="field">
+      <label for="calendar-day">Consultar un día</label>
+      <input pInputText id="calendar-day" name="dayDate" type="date" [(ngModel)]="dayDate" />
+    </div>
+    <div class="actions">
+      <p-button
+        label="Consultar día"
+        icon="pi pi-search"
+        [loading]="dayLoading()"
+        (onClick)="checkDay()"
+      />
+    </div>
+  </div>
+  @if (dayError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (dayResult(); as day) {
+    <div class="table-wrap">
+      <table class="data-table">
+        <tbody>
+          <tr>
+            <th>Fecha</th>
+            <td>{{ day.date }} (día {{ day.dayOfWeek }})</td>
+          </tr>
+          <tr>
+            <th>Gestión registrada</th>
+            <td>
+              <p-tag
+                [value]="day.calendarYearExists ? 'Sí' : 'No'"
+                [severity]="day.calendarYearExists ? 'success' : 'warn'"
+              />
+            </td>
+          </tr>
+          <tr>
+            <th>Fin de semana / feriado</th>
+            <td>
+              <p-tag
+                [value]="day.isWeekend ? 'Fin de semana' : 'Día hábil'"
+                [severity]="day.isWeekend ? 'warn' : 'success'"
+              />
+              @if (day.isHoliday && day.holiday) {
+                <p-tag [value]="'Feriado: ' + day.holiday.name" severity="danger" />
+              }
+            </td>
+          </tr>
+          <tr>
+            <th>¿Día laborable?</th>
+            <td>
+              <p-tag
+                [value]="day.isBusinessDay ? 'Sí' : 'No'"
+                [severity]="day.isBusinessDay ? 'success' : 'danger'"
+              />
+            </td>
+          </tr>
+          @if (day.warning) {
+            <tr>
+              <th>Advertencia</th>
+              <td>{{ day.warning }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+
+  <h3 class="section-title">Validación de rango</h3>
+  <div class="form-row">
+    <div class="field">
+      <label for="range-start">Fecha inicial</label>
+      <input pInputText id="range-start" name="rangeStart" type="date" [(ngModel)]="rangeForm.startDate" />
+    </div>
+    <div class="field">
+      <label for="range-end">Fecha final</label>
+      <input pInputText id="range-end" name="rangeEnd" type="date" [(ngModel)]="rangeForm.endDate" />
+    </div>
+    <div class="field">
+      <label for="range-type">Tipo de solicitud</label>
+      <select id="range-type" name="rangeType" [(ngModel)]="rangeForm.requestType">
+        @for (type of requestTypes; track type) {
+          <option [value]="type">{{ requestTypeLabel(type) }}</option>
+        }
+      </select>
+    </div>
+    <div class="actions">
+      <p-button
+        label="Validar rango"
+        icon="pi pi-check-circle"
+        [loading]="rangeLoading()"
+        (onClick)="checkRange()"
+      />
+    </div>
+  </div>
+  @if (rangeError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (rangeResult(); as result) {
+    <div class="table-wrap">
+      <table class="data-table">
+        <tbody>
+          <tr>
+            <th>Rango</th>
+            <td>{{ result.startDate }} a {{ result.endDate }} · {{ requestTypeLabel(result.requestType) }}</td>
+          </tr>
+          <tr>
+            <th>Resultado</th>
+            <td>
+              <p-tag
+                [value]="result.valid ? 'Válido' : 'No válido'"
+                [severity]="result.valid ? 'success' : 'danger'"
+              />
+            </td>
+          </tr>
+          <tr>
+            <th>Días calendario / L–V / feriados L–V</th>
+            <td>{{ result.totalCalendarDays }} / {{ result.weekdays }} / {{ result.holidayWeekdays }}</td>
+          </tr>
+          <tr>
+            <th>Días efectivos</th>
+            <td><strong>{{ result.effectiveDays }}</strong></td>
+          </tr>
+          <tr>
+            <th>Política aplicada</th>
+            <td>{{ result.policyApplied }} ({{ policyLabel(result.policy) }})</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    @if (result.holidays.length > 0) {
+      <h3 class="section-title">Feriados del rango</h3>
+      <ul class="muted">
+        @for (holiday of result.holidays; track holiday.date) {
+          <li>{{ holiday.date }} · {{ holiday.name }} ({{ holiday.isOfficial ? 'oficial' : 'no oficial' }})</li>
+        }
+      </ul>
+    }
+    @if (result.errors.length > 0) {
+      <h3 class="section-title">Observaciones</h3>
+      <ul class="error">
+        @for (issue of result.errors; track $index) {
+          <li>
+            <strong>{{ issue.code }}</strong>
+            @if (issue.date) {
+              ({{ issue.date }})
+            }: {{ issue.message }}
+          </li>
+        }
+      </ul>
+    }
+  }
+</p-card>
+
+@if (canWrite()) {
+  <p-dialog
+    [header]="yearForm.id ? 'Editar gestión laboral' : 'Nueva gestión laboral'"
+    [visible]="yearDialogVisible()"
+    (visibleChange)="yearDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '520px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveYear()">
+      <div class="form-row">
+        <div class="field">
+          <label for="year-value">Año (2000–2200)</label>
+          <input
+            pInputText
+            id="year-value"
+            name="year"
+            type="number"
+            min="2000"
+            max="2200"
+            [disabled]="yearForm.id !== null"
+            [(ngModel)]="yearForm.year"
+          />
+        </div>
+        <div class="field">
+          <label for="year-name">Nombre</label>
+          <input
+            pInputText
+            id="year-name"
+            name="yearName"
+            maxlength="150"
+            [(ngModel)]="yearForm.name"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="year-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="year-notes"
+          name="yearNotes"
+          maxlength="1000"
+          [(ngModel)]="yearForm.notes"
+        />
+      </div>
+      <div class="checks">
+        <label>
+          <input type="checkbox" name="yearActive" [(ngModel)]="yearForm.active" />
+          Gestión activa
+        </label>
+      </div>
+      @if (yearFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button label="Guardar" icon="pi pi-check" [loading]="yearSubmitting()" (onClick)="saveYear()" />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="yearDialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    [header]="holidayForm.id ? 'Editar feriado' : 'Nuevo feriado'"
+    [visible]="holidayDialogVisible()"
+    (visibleChange)="holidayDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '620px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveHoliday()">
+      <div class="form-row">
+        <div class="field">
+          <label for="holiday-date">Fecha (gestión {{ holidayForm.year }})</label>
+          <input
+            pInputText
+            id="holiday-date"
+            name="holidayDate"
+            type="date"
+            [(ngModel)]="holidayForm.date"
+          />
+        </div>
+        <div class="field">
+          <label for="holiday-name">Nombre</label>
+          <input
+            pInputText
+            id="holiday-name"
+            name="holidayName"
+            maxlength="150"
+            [(ngModel)]="holidayForm.name"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="holiday-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="holiday-notes"
+          name="holidayNotes"
+          maxlength="500"
+          [(ngModel)]="holidayForm.notes"
+        />
+      </div>
+      <div class="checks">
+        <label>
+          <input type="checkbox" name="isOfficial" [(ngModel)]="holidayForm.isOfficial" />
+          Feriado oficial
+        </label>
+      </div>
+      @if (holidayFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Guardar"
+          icon="pi pi-check"
+          [loading]="holidaySubmitting()"
+          (onClick)="saveHoliday()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="holidayDialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+
+  <p-dialog
+    header="Importar lista de feriados"
+    [visible]="importDialogVisible()"
+    (visibleChange)="importDialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '700px' }"
+  >
+    <form class="form-grid" (ngSubmit)="saveImport()">
+      <p class="muted">
+        Gestión {{ selectedYear() }}. Una línea por feriado con formato
+        <code>YYYY-MM-DD;Nombre;si|no</code>. La importación queda auditada.
+      </p>
+      <div class="field">
+        <label for="import-source">Referencia de la fuente oficial</label>
+        <input
+          pInputText
+          id="import-source"
+          name="importSource"
+          maxlength="300"
+          [(ngModel)]="importForm.sourceReference"
+        />
+      </div>
+      <div class="field">
+        <label for="import-lines">Feriados</label>
+        <textarea
+          id="import-lines"
+          name="importLines"
+          rows="7"
+          [(ngModel)]="importForm.lines"
+          placeholder="2027-01-01;Año Nuevo;si"
+        ></textarea>
+      </div>
+      <div class="checks">
+        <label>
+          <input type="checkbox" name="replaceExisting" [(ngModel)]="importForm.replaceExisting" />
+          Reemplazar los feriados existentes de la gestión
+        </label>
+      </div>
+      @if (importFormError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      <div class="actions">
+        <p-button
+          label="Importar"
+          icon="pi pi-upload"
+          [loading]="importSubmitting()"
+          (onClick)="saveImport()"
+        />
+        <p-button
+          label="Cancelar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="importDialogVisible.set(false)"
+        />
+      </div>
+    </form>
+  </p-dialog>
+}

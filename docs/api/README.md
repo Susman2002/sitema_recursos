@@ -1,4 +1,4 @@
-# Documentación de la API (Etapa 2)
+# Documentación de la API (Etapa 3)
 
 Todos los endpoints responden JSON con el formato de error uniforme
 `{ "error": { "code": "...", "message": "..." } }`. Los contratos TypeScript viven en
@@ -11,6 +11,10 @@ Todos los endpoints responden JSON con el formato de error uniforme
 | Usuarios y roles | `/api/users` | [`users-roles.md`](./users-roles.md) |
 | Unidades organizacionales | `/api/departments` | [`departments.md`](./departments.md) |
 | Funcionarios y jerarquía | `/api/employees` | [`employees-hierarchy.md`](./employees-hierarchy.md) |
+| Horarios y asignaciones | `/api/schedules`, `/api/employees/:id/schedules` | [`schedules.md`](./schedules.md) |
+| CAS y reglas de vacaciones | `/api/employees/:id/cas-records`, `/api/vacation-rules` | [`cas-vacation-rules.md`](./cas-vacation-rules.md) |
+| Calendario y feriados | `/api/calendar` | [`calendar.md`](./calendar.md) |
+| Saldos iniciales | `/api/initial-balances` | [`initial-balances.md`](./initial-balances.md) |
 | Auditoría | `/api/audit-logs` | [`audit.md`](./audit.md) |
 
 ## Autenticación
@@ -34,6 +38,14 @@ Todos los endpoints responden JSON con el formato de error uniforme
 | `/api/employees` escritura (`employees.write`) | ✓ | ✓ | — | — |
 | Subordinados propios (`employees.read.scope`) | ✓ | — | ✓ | — |
 | Jerarquía (`hierarchy.write`) | ✓ | ✓ | — | — |
+| Horarios lectura (`schedules.read`) | ✓ | ✓ | — | — |
+| Horarios escritura y asignaciones (`schedules.write`) | ✓ | ✓ | — | — |
+| CAS y reglas de vacaciones lectura (`vacation-rules.read`) | ✓ | ✓ | — | — |
+| CAS y reglas de vacaciones escritura (`vacation-rules.write`) | ✓ | ✓ | — | — |
+| Calendario lectura (`calendar.read`) | ✓ | ✓ | ✓ | ✓ |
+| Calendario escritura (`calendar.write`) | ✓ | ✓ | — | — |
+| Saldos iniciales lectura/conciliación (`initial-balances.read`) | ✓ | ✓ | — | — |
+| Saldos iniciales carga/commit (`initial-balances.write`) | ✓ | ✓ | — | — |
 | Ficha propia (`/api/employees/me`, `/:id` propio) | ✓ | ✓ | ✓ | ✓ |
 | Cambio de contraseña propia | ✓ | ✓ | ✓ | ✓ |
 

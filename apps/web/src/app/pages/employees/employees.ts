@@ -1,13 +1,18 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type {
+  CasRecord,
+  CreateCasRecordRequest,
   CreateEmployeeRequest,
+  CreateScheduleAssignmentRequest,
   Department,
   Employee,
+  EmployeeScheduleAssignment,
   EmploymentRecord,
   EmploymentStatus,
   SupervisorAssignment,
   UpdateEmployeeRequest,
+  WorkSchedule,
 } from '@rrhh/contracts';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
@@ -32,6 +37,37 @@ interface EmployeeForm {
   hireDate: string;
   recognizedSeniorityDate: string;
   employmentStatus: EmploymentStatus;
+}
+
+interface CasForm {
+  recognizedSeniorityDate: string;
+  effectiveDate: string;
+  evidenceReference: string;
+  notes: string;
+}
+
+interface ScheduleAssignForm {
+  scheduleId: string;
+  validFrom: string;
+  validTo: string;
+  notes: string;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function emptyCasForm(): CasForm {
+  return {
+    recognizedSeniorityDate: '',
+    effectiveDate: todayIso(),
+    evidenceReference: '',
+    notes: '',
+  };
+}
+
+function emptyScheduleAssignForm(): ScheduleAssignForm {
+  return { scheduleId: '', validFrom: todayIso(), validTo: '', notes: '' };
 }
 
 function emptyForm(departmentId = ''): EmployeeForm {
@@ -77,6 +113,21 @@ export class EmployeesPage implements OnInit {
   protected readonly detailHistory = signal<EmploymentRecord[]>([]);
   protected readonly detailSupervisors = signal<SupervisorAssignment[]>([]);
 
+  protected readonly detailCas = signal<CasRecord[]>([]);
+  protected readonly detailCasLoading = signal(false);
+  protected readonly detailCasError = signal<string | null>(null);
+  protected readonly detailCasSuccess = signal<string | null>(null);
+  protected readonly casSubmitting = signal(false);
+  protected casForm: CasForm = emptyCasForm();
+
+  protected readonly detailSchedules = signal<EmployeeScheduleAssignment[]>([]);
+  protected readonly detailSchedulesLoading = signal(false);
+  protected readonly detailSchedulesError = signal<string | null>(null);
+  protected readonly detailSchedulesSuccess = signal<string | null>(null);
+  protected readonly scheduleOptions = signal<WorkSchedule[]>([]);
+  protected readonly scheduleAssignSubmitting = signal(false);
+  protected scheduleAssignForm: ScheduleAssignForm = emptyScheduleAssignForm();
+
   ngOnInit(): void {
     if (this.canWrite()) {
       this.loadDepartments();
@@ -96,6 +147,22 @@ export class EmployeesPage implements OnInit {
 
   protected canWrite(): boolean {
     return this.auth.hasPermission('employees.write');
+  }
+
+  protected canReadSchedules(): boolean {
+    return this.auth.hasPermission('schedules.read');
+  }
+
+  protected canWriteSchedules(): boolean {
+    return this.auth.hasPermission('schedules.write');
+  }
+
+  protected canReadCas(): boolean {
+    return this.auth.hasPermission('vacation-rules.read');
+  }
+
+  protected canWriteCas(): boolean {
+    return this.auth.hasPermission('vacation-rules.write');
   }
 
   protected loadDepartments(): void {
@@ -239,6 +306,14 @@ export class EmployeesPage implements OnInit {
     this.detailEmployee.set(employee);
     this.detailHistory.set([]);
     this.detailSupervisors.set([]);
+    this.detailCas.set([]);
+    this.detailSchedules.set([]);
+    this.detailCasError.set(null);
+    this.detailSchedulesError.set(null);
+    this.detailCasSuccess.set(null);
+    this.detailSchedulesSuccess.set(null);
+    this.casForm = emptyCasForm();
+    this.scheduleAssignForm = emptyScheduleAssignForm();
     this.detailError.set(null);
     this.detailLoading.set(true);
     this.detailVisible.set(true);
@@ -257,6 +332,142 @@ export class EmployeesPage implements OnInit {
       next: (supervisors) => this.detailSupervisors.set(supervisors),
       error: () => this.detailSupervisors.set([]),
     });
+    this.loadDetailCas(employee.id);
+    this.loadDetailSchedules(employee.id);
+    if (this.canWriteSchedules()) {
+      this.loadScheduleOptions();
+    }
+  }
+
+  protected loadDetailCas(employeeId: string): void {
+    if (!this.canReadCas()) {
+      this.detailCas.set([]);
+      return;
+    }
+    this.detailCasLoading.set(true);
+    this.detailCasError.set(null);
+    this.api.get<CasRecord[]>(`/employees/${employeeId}/cas-records`).subscribe({
+      next: (records) => {
+        this.detailCas.set(records);
+        this.detailCasLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.detailCasLoading.set(false);
+        this.detailCas.set([]);
+        this.detailCasError.set(
+          apiErrorMessage(error, 'No se pudo cargar el historial CAS del funcionario.'),
+        );
+      },
+    });
+  }
+
+  protected loadDetailSchedules(employeeId: string): void {
+    if (!this.canReadSchedules()) {
+      this.detailSchedules.set([]);
+      return;
+    }
+    this.detailSchedulesLoading.set(true);
+    this.detailSchedulesError.set(null);
+    this.api.get<EmployeeScheduleAssignment[]>(`/employees/${employeeId}/schedules`).subscribe({
+      next: (assignments) => {
+        this.detailSchedules.set(assignments);
+        this.detailSchedulesLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.detailSchedulesLoading.set(false);
+        this.detailSchedules.set([]);
+        this.detailSchedulesError.set(
+          apiErrorMessage(error, 'No se pudieron cargar los horarios del funcionario.'),
+        );
+      },
+    });
+  }
+
+  protected loadScheduleOptions(): void {
+    this.api.get<WorkSchedule[]>('/schedules').subscribe({
+      next: (schedules) => this.scheduleOptions.set(schedules.filter((item) => item.active)),
+      error: () => this.scheduleOptions.set([]),
+    });
+  }
+
+  protected saveCas(): void {
+    const employee = this.detailEmployee();
+    if (!employee || this.casSubmitting() || !this.canWriteCas()) {
+      return;
+    }
+    const recognizedSeniorityDate = this.casForm.recognizedSeniorityDate;
+    const effectiveDate = this.casForm.effectiveDate;
+    const evidenceReference = this.casForm.evidenceReference.trim();
+    if (!recognizedSeniorityDate || !effectiveDate || evidenceReference.length < 3) {
+      this.detailCasError.set(
+        'Indique la fecha reconocida de antigüedad, la fecha efectiva y la referencia de respaldo.',
+      );
+      return;
+    }
+    this.casSubmitting.set(true);
+    this.detailCasError.set(null);
+    this.detailCasSuccess.set(null);
+    this.api
+      .post<CasRecord>(`/employees/${employee.id}/cas-records`, {
+        recognizedSeniorityDate,
+        effectiveDate,
+        evidenceReference,
+        notes: this.casForm.notes.trim() || null,
+      } satisfies CreateCasRecordRequest)
+      .subscribe({
+        next: () => {
+          this.casSubmitting.set(false);
+          this.casForm = emptyCasForm();
+          this.detailCasSuccess.set('Registro CAS guardado; la antigüedad reconocida fue actualizada.');
+          this.loadDetailCas(employee.id);
+          this.api.get<Employee>(`/employees/${employee.id}`).subscribe({
+            next: (updated) => this.detailEmployee.set(updated),
+            error: () => undefined,
+          });
+          this.load();
+        },
+        error: (error: unknown) => {
+          this.casSubmitting.set(false);
+          this.detailCasError.set(apiErrorMessage(error, 'No se pudo guardar el registro CAS.'));
+        },
+      });
+  }
+
+  protected assignSchedule(): void {
+    const employee = this.detailEmployee();
+    if (!employee || this.scheduleAssignSubmitting() || !this.canWriteSchedules()) {
+      return;
+    }
+    const scheduleId = this.scheduleAssignForm.scheduleId;
+    const validFrom = this.scheduleAssignForm.validFrom;
+    if (!scheduleId || !validFrom) {
+      this.detailSchedulesError.set('Seleccione un horario y la fecha de inicio de vigencia.');
+      return;
+    }
+    this.scheduleAssignSubmitting.set(true);
+    this.detailSchedulesError.set(null);
+    this.detailSchedulesSuccess.set(null);
+    this.api
+      .post<EmployeeScheduleAssignment>(`/employees/${employee.id}/schedules`, {
+        scheduleId,
+        validFrom,
+        validTo: this.scheduleAssignForm.validTo || null,
+        notes: this.scheduleAssignForm.notes.trim() || null,
+      } satisfies CreateScheduleAssignmentRequest)
+      .subscribe({
+        next: () => {
+          this.scheduleAssignSubmitting.set(false);
+          this.scheduleAssignForm = emptyScheduleAssignForm();
+          this.detailSchedulesSuccess.set('Asignación de horario registrada.');
+          this.loadDetailSchedules(employee.id);
+        },
+        error: (error: unknown) => {
+          this.scheduleAssignSubmitting.set(false);
+          this.detailSchedulesError.set(
+            apiErrorMessage(error, 'No se pudo asignar el horario al funcionario.'),
+          );
+        },
+      });
   }
 
   protected statusLabel(status: EmploymentStatus): string {

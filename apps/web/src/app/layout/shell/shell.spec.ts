@@ -50,16 +50,43 @@ describe('Shell', () => {
     expect(links).toContain('Funcionarios');
     expect(links).not.toContain('Unidades');
     expect(links).not.toContain('Jerarquías');
+    expect(links).not.toContain('Horarios');
+    expect(links).not.toContain('Parámetros');
+    expect(links).not.toContain('Calendario');
+    expect(links).not.toContain('Saldos iniciales');
     expect(links).not.toContain('Usuarios y roles');
   });
 
   it('muestra los enlaces administrativos según los permisos del backend', () => {
-    const element = setup(['departments.read', 'hierarchy.write', 'users.manage']);
+    const element = setup([
+      'departments.read',
+      'hierarchy.write',
+      'schedules.read',
+      'vacation-rules.read',
+      'calendar.read',
+      'initial-balances.read',
+      'users.manage',
+    ]);
     const links = Array.from(element.querySelectorAll('nav a')).map((link) =>
       (link.textContent ?? '').trim(),
     );
     expect(links).toContain('Unidades');
     expect(links).toContain('Jerarquías');
+    expect(links).toContain('Horarios');
+    expect(links).toContain('Parámetros');
+    expect(links).toContain('Calendario');
+    expect(links).toContain('Saldos iniciales');
     expect(links).toContain('Usuarios y roles');
+  });
+
+  it('el calendario está disponible para quien solo tiene calendar.read', () => {
+    const element = setup(['calendar.read']);
+    const links = Array.from(element.querySelectorAll('nav a')).map((link) =>
+      (link.textContent ?? '').trim(),
+    );
+    expect(links).toContain('Calendario');
+    expect(links).not.toContain('Horarios');
+    expect(links).not.toContain('Parámetros');
+    expect(links).not.toContain('Saldos iniciales');
   });
 });

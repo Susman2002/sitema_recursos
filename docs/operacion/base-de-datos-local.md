@@ -17,9 +17,10 @@ CREATE DATABASE rrhh_sistema_dev OWNER rrhh_dev;
 ```
 
 > **Estado actual (22/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
-> local y tiene aplicadas `0001_base.sql` y `0002_etapa2_identidad_organizacion.sql` en
-> `schema_migrations`. La conexión de desarrollo usa el usuario `postgres` definido en `.env`; crear
-> el rol dedicado `rrhh_dev` queda como recomendación para separar privilegios.
+> local y tiene aplicadas `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql` y
+> `0003_etapa3_parametrizacion.sql` en `schema_migrations`. La conexión de desarrollo usa el usuario
+> `postgres` definido en `.env`; crear el rol dedicado `rrhh_dev` queda como recomendación para
+> separar privilegios.
 
 ## 2. Configurar `.env`
 
@@ -60,10 +61,12 @@ Migraciones existentes:
 | --- | --- |
 | `0001_base.sql` | Base mínima de control (`schema_migrations`) |
 | `0002_etapa2_identidad_organizacion.sql` | `roles`, `permissions`, `role_permissions`, `users`, `user_roles`, `refresh_tokens`, `departments`, `employees`, `employee_supervisors`, `employment_records`, `audit_logs`; catálogo base de roles/permisos (`ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`) |
+| `0003_etapa3_parametrizacion.sql` | `work_schedules`, `schedule_segments`, `employee_schedule_assignments`, `cas_records`, `vacation_entitlement_versions`, `vacation_entitlement_ranges`, `vacation_accrual_versions`, `vacation_accrual_rates`, `work_calendars`, `holidays`, `system_parameters`, `initial_balance_imports`, `vacation_initial_balances`, `vacation_ledger`; catálogos base de escalas/tasas v1 (`PENDING_RRHH`), parámetros pendientes y 8 permisos nuevos |
 
-> **Verificación (22/12/2026):** `0002` quedó aplicada en `rrhh_sistema_dev`. Una segunda ejecución
-> de `npm run migrate -w api` responde «Sin migraciones pendientes». El detalle del esquema está en
-> `docs/arquitectura/modelo-datos-etapa2.md`.
+> **Verificación (22/12/2026):** `0002` y `0003` quedaron aplicadas en `rrhh_sistema_dev`. Una
+> segunda ejecución de `npm run migrate -w api` responde «Sin migraciones pendientes». El detalle
+> de esquemas está en `docs/arquitectura/modelo-datos-etapa2.md` y
+> `docs/arquitectura/modelo-datos-etapa3.md`.
 
 Para producción (tras compilar): `npm run migrate:prod -w api` (requiere `dist/`).
 
@@ -81,6 +84,15 @@ Carga datos completamente ficticios con dominio `.test`:
   en `employment_records`.
 - **Jerarquía vigente desde `2025-01-02`:** `DIR-001` es superior de `RRHH-001`, `SIS-001`,
   `SIS-002` y `SIS-003`; `SIS-001` es superior de `SIS-002` y `SIS-003`.
+- **Horarios demo (Etapa 3):** `CONT-0800` (continuo 08:00–16:00), `DISC-0800` (discontinuo
+  08:00–12:00 / 14:00–18:00), `LACT-0930` (lactancia 09:30–12:30 / 14:30–18:30) y `DOC-MANANA`
+  (docencia mañana, medio día bloqueado por pendiente #6). Asignaciones demo vigentes: `DIR-001` y
+  `RRHH-001` → `CONT-0800`; `SIS-001` → `DISC-0800`; `SIS-002` → `DOC-MANANA`; `SIS-003` →
+  `LACT-0930`.
+- **CAS y calendario demo:** registros CAS ficticios para funcionarios demo; gestiones `2026` y
+  `2027` con feriados marcados como demo **no oficiales**. **No** se precargan saldos iniciales.
+  El motor de devengamiento permanece desactivado (`accrual_engine_enabled = false`) y la política
+  de feriados en rangos de vacaciones sigue `NULL` (pendiente #1).
 - **5 usuarios demo** (solo desarrollo local; no usar en producción):
 
 | Correo | Contraseña | Rol | Funcionario vinculado |

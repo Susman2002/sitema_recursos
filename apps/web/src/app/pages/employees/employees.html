@@ -293,5 +293,200 @@
         </table>
       </div>
     }
+
+    @if (canReadSchedules()) {
+      <h3 class="section-title">Horarios asignados</h3>
+      @if (detailSchedulesError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      @if (detailSchedulesSuccess(); as message) {
+        <p class="success" role="status">{{ message }}</p>
+      }
+      @if (detailSchedulesLoading()) {
+        <p class="empty-state">Cargando horarios…</p>
+      } @else if (detailSchedules().length === 0) {
+        <p class="empty-state">Sin asignaciones de horario registradas.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Horario</th>
+                <th>Tipo</th>
+                <th>Desde</th>
+                <th>Hasta</th>
+                <th>Notas</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (assignment of detailSchedules(); track assignment.id) {
+                <tr>
+                  <td>{{ assignment.scheduleCode }} · {{ assignment.scheduleName }}</td>
+                  <td>{{ assignment.scheduleType }}</td>
+                  <td>{{ assignment.validFrom }}</td>
+                  <td>{{ assignment.validTo ?? 'Vigente' }}</td>
+                  <td>{{ assignment.notes ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (canWriteSchedules()) {
+        <form class="form-grid" (ngSubmit)="assignSchedule()">
+          <div class="form-row">
+            <div class="field">
+              <label [attr.for]="'detail-schedule-' + employee.id">Horario activo</label>
+              <select
+                [id]="'detail-schedule-' + employee.id"
+                name="detailScheduleId"
+                [(ngModel)]="scheduleAssignForm.scheduleId"
+              >
+                <option value="">Seleccione un horario</option>
+                @for (schedule of scheduleOptions(); track schedule.id) {
+                  <option [value]="schedule.id">
+                    {{ schedule.code }} · {{ schedule.name }} ({{ schedule.workMinutes }} min)
+                  </option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label for="detail-schedule-from">Vigente desde</label>
+              <input
+                pInputText
+                id="detail-schedule-from"
+                name="detailScheduleFrom"
+                type="date"
+                [(ngModel)]="scheduleAssignForm.validFrom"
+              />
+            </div>
+            <div class="field">
+              <label for="detail-schedule-to">Vigente hasta (opcional)</label>
+              <input
+                pInputText
+                id="detail-schedule-to"
+                name="detailScheduleTo"
+                type="date"
+                [(ngModel)]="scheduleAssignForm.validTo"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="detail-schedule-notes">Notas (opcional)</label>
+            <input
+              pInputText
+              id="detail-schedule-notes"
+              name="detailScheduleNotes"
+              maxlength="500"
+              [(ngModel)]="scheduleAssignForm.notes"
+            />
+          </div>
+          <div class="actions">
+            <p-button
+              label="Asignar horario"
+              icon="pi pi-check"
+              size="small"
+              [loading]="scheduleAssignSubmitting()"
+              (onClick)="assignSchedule()"
+            />
+          </div>
+        </form>
+      }
+    }
+
+    @if (canReadCas()) {
+      <h3 class="section-title">Historial CAS de antigüedad</h3>
+      @if (detailCasError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+      @if (detailCasSuccess(); as message) {
+        <p class="success" role="status">{{ message }}</p>
+      }
+      @if (detailCasLoading()) {
+        <p class="empty-state">Cargando registros CAS…</p>
+      } @else if (detailCas().length === 0) {
+        <p class="empty-state">Sin registros CAS.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Efectivo</th>
+                <th>Antigüedad reconocida</th>
+                <th>Evidencia</th>
+                <th>Notas</th>
+                <th>Creado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (record of detailCas(); track record.id) {
+                <tr>
+                  <td>{{ record.effectiveDate }}</td>
+                  <td>{{ record.recognizedSeniorityDate }}</td>
+                  <td>{{ record.evidenceReference }}</td>
+                  <td>{{ record.notes ?? '—' }}</td>
+                  <td>{{ formatDateTime(record.createdAt) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (canWriteCas()) {
+        <form class="form-grid" (ngSubmit)="saveCas()">
+          <div class="form-row">
+            <div class="field">
+              <label for="detail-cas-seniority">Fecha reconocida de antigüedad</label>
+              <input
+                pInputText
+                id="detail-cas-seniority"
+                name="casSeniority"
+                type="date"
+                [(ngModel)]="casForm.recognizedSeniorityDate"
+              />
+            </div>
+            <div class="field">
+              <label for="detail-cas-effective">Fecha efectiva</label>
+              <input
+                pInputText
+                id="detail-cas-effective"
+                name="casEffective"
+                type="date"
+                [(ngModel)]="casForm.effectiveDate"
+              />
+            </div>
+          </div>
+          <div class="field">
+            <label for="detail-cas-evidence">Referencia de respaldo</label>
+            <input
+              pInputText
+              id="detail-cas-evidence"
+              name="casEvidence"
+              maxlength="300"
+              [(ngModel)]="casForm.evidenceReference"
+            />
+          </div>
+          <div class="field">
+            <label for="detail-cas-notes">Notas (opcional)</label>
+            <input
+              pInputText
+              id="detail-cas-notes"
+              name="casNotes"
+              maxlength="500"
+              [(ngModel)]="casForm.notes"
+            />
+          </div>
+          <div class="actions">
+            <p-button
+              label="Registrar CAS"
+              icon="pi pi-check"
+              size="small"
+              [loading]="casSubmitting()"
+              (onClick)="saveCas()"
+            />
+          </div>
+        </form>
+      }
+    }
   }
 </p-dialog>

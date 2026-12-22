@@ -37,6 +37,31 @@ export const routes: Routes = [
         canActivate: [permissionGuard('hierarchy.write')],
       },
       {
+        path: 'horarios',
+        loadComponent: () => import('./pages/schedules/schedules').then((m) => m.SchedulesPage),
+        title: 'Horarios · RR. HH. AGEMED',
+        canActivate: [permissionGuard('schedules.read')],
+      },
+      {
+        path: 'parametros',
+        loadComponent: () => import('./pages/parameters/parameters').then((m) => m.ParametersPage),
+        title: 'Parámetros de vacaciones · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-rules.read')],
+      },
+      {
+        path: 'calendario',
+        loadComponent: () => import('./pages/calendar/calendar').then((m) => m.CalendarPage),
+        title: 'Calendario laboral · RR. HH. AGEMED',
+        canActivate: [permissionGuard('calendar.read')],
+      },
+      {
+        path: 'saldos-iniciales',
+        loadComponent: () =>
+          import('./pages/initial-balances/initial-balances').then((m) => m.InitialBalancesPage),
+        title: 'Saldos iniciales · RR. HH. AGEMED',
+        canActivate: [permissionGuard('initial-balances.read')],
+      },
+      {
         path: 'usuarios',
         loadComponent: () => import('./pages/users/users').then((m) => m.UsersPage),
         title: 'Usuarios y roles · RR. HH. AGEMED',

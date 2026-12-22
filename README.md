@@ -5,7 +5,7 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
 **Stack:** Angular 21 + PrimeNG 21, Express 5 + Node.js + TypeScript, PostgreSQL 17.
 **Entorno:** local nativo (sin Docker, según `AGENTS.md`).
 
-## Estado actual: Etapa 2 completada
+## Estado actual: Etapa 3 completada
 
 - Monorepo con `npm workspaces`.
 - API Express 5 con `pg` directo, SQL parametrizado y migraciones versionadas.
@@ -20,10 +20,26 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
 - Web Angular 21 + PrimeNG 21: login, layout autenticado, navegación por permisos y pantallas de
   usuarios, unidades, funcionarios y jerarquías.
 - Contratos HTTP compartidos en `@rrhh/contracts`.
-- Migraciones `0001_base.sql` y `0002_etapa2_identidad_organizacion.sql`; semillas demo de
-  desarrollo idempotentes (bloqueadas en producción).
+- **Etapa 3 – parametrización de RR. HH.:**
+  - Horarios (`CONTINUO`, `DISCONTINUO`, `LACTANCIA`, `ESTUDIANTIL_DOCENCIA`) con segmentos,
+    validación de duración/estructura, medio día derivado y bloqueado en docencia (pendiente #6);
+    asignaciones individuales con vigencia e historial. Pantalla `/horarios`.
+  - Registro CAS con evidencia e historial laboral; escalas de derechos y tasas diarias
+    versionadas con vigencia (`PENDING_RRHH`). Simulador de devengamiento con días L–V, feriados
+    y bisiestos, **sin persistir saldos** y con el motor automático desactivado. Pantalla
+    `/parametros`.
+  - Calendario laboral y feriados editables/importables; consulta por día y validación de rangos;
+    parámetro de feriado en rangos de vacaciones (`EXCLUIR`/`BLOQUEAR`) sin valor por defecto.
+    Pantalla `/calendario`.
+  - Saldos iniciales con previsualización, commit atómico, libro de movimientos y conciliación
+    (formato técnico provisional `TECHNICAL_PROVISIONAL_V1`, pendiente #10). Pantalla
+    `/saldos-iniciales`.
+  - Nuevos permisos: `schedules.*`, `vacation-rules.*`, `calendar.*`, `initial-balances.*`.
+- Migraciones `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql` y
+  `0003_etapa3_parametrizacion.sql`; semillas demo de desarrollo idempotentes (bloqueadas en
+  producción; no precargan saldos iniciales).
 
-Ver detalle en [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
+Ver detalle en [`Etapa3.md`](./Etapa3.md), [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 
 ## Requisitos del entorno
 
@@ -39,11 +55,12 @@ Ver detalle en [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 ├── PLAN_DESARROLLO_AGENTES_IA.md
 ├── Etapa1.md
 ├── Etapa2.md
+├── Etapa3.md
 ├── package.json
 ├── scripts/dev.mjs
 ├── apps/
 │   ├── api/                  # Express 5 + TypeScript (puerto 3000)
-│   │   ├── migrations/       # Migraciones SQL versionadas (0001, 0002)
+│   │   ├── migrations/       # Migraciones SQL versionadas (0001, 0002, 0003)
 │   │   ├── src/
 │   │   └── tests/
 │   └── web/                  # Angular 21 + PrimeNG (puerto 4200)
@@ -51,8 +68,8 @@ Ver detalle en [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 ├── packages/
 │   └── contracts/            # Tipos HTTP compartidos (@rrhh/contracts)
 └── docs/
-    ├── api/                  # Contratos de la API (auth, usuarios, unidades, funcionarios, auditoría)
-    ├── arquitectura/         # Estado inicial y modelo de datos Etapa 2
+    ├── api/                  # Contratos de la API (auth, usuarios, unidades, funcionarios, horarios, vacaciones, calendario, saldos, auditoría)
+    ├── arquitectura/         # Estado inicial, modelo de datos Etapa 2 y Etapa 3
     ├── decisiones/           # ADR-001, ADR-002 y ADR-003
     ├── operacion/
     └── requisitos/
@@ -112,14 +129,15 @@ en transacción y se registra en `schema_migrations`.
 
 ## Documentación
 
-- [`Etapa1.md`](./Etapa1.md) · [`Etapa2.md`](./Etapa2.md)
+- [`Etapa1.md`](./Etapa1.md) · [`Etapa2.md`](./Etapa2.md) · [`Etapa3.md`](./Etapa3.md)
 - [`docs/arquitectura/estado-inicial.md`](./docs/arquitectura/estado-inicial.md)
 - [`docs/arquitectura/modelo-datos-etapa2.md`](./docs/arquitectura/modelo-datos-etapa2.md)
+- [`docs/arquitectura/modelo-datos-etapa3.md`](./docs/arquitectura/modelo-datos-etapa3.md)
 - [`docs/requisitos/matriz-requisitos.md`](./docs/requisitos/matriz-requisitos.md)
 - [`docs/requisitos/pendientes-rrhh.md`](./docs/requisitos/pendientes-rrhh.md)
 - [`docs/decisiones/ADR-001-monorepo-npm-local-nativo.md`](./docs/decisiones/ADR-001-monorepo-npm-local-nativo.md)
 - [`docs/decisiones/ADR-002-api-contratos.md`](./docs/decisiones/ADR-002-api-contratos.md)
 - [`docs/decisiones/ADR-003-acceso-datos-auth-nativa.md`](./docs/decisiones/ADR-003-acceso-datos-auth-nativa.md)
 - [`docs/api/README.md`](./docs/api/README.md) (índice de contratos y matriz de acceso)
-- [`docs/api/health.md`](./docs/api/health.md) · [`auth.md`](./docs/api/auth.md) · [`users-roles.md`](./docs/api/users-roles.md) · [`departments.md`](./docs/api/departments.md) · [`employees-hierarchy.md`](./docs/api/employees-hierarchy.md) · [`audit.md`](./docs/api/audit.md)
+- [`docs/api/health.md`](./docs/api/health.md) · [`auth.md`](./docs/api/auth.md) · [`users-roles.md`](./docs/api/users-roles.md) · [`departments.md`](./docs/api/departments.md) · [`employees-hierarchy.md`](./docs/api/employees-hierarchy.md) · [`schedules.md`](./docs/api/schedules.md) · [`cas-vacation-rules.md`](./docs/api/cas-vacation-rules.md) · [`calendar.md`](./docs/api/calendar.md) · [`initial-balances.md`](./docs/api/initial-balances.md) · [`audit.md`](./docs/api/audit.md)
 - [`docs/operacion/base-de-datos-local.md`](./docs/operacion/base-de-datos-local.md)

@@ -204,6 +204,93 @@ async function ensureUser(client: PoolClient, user: DemoUser, actorId: string | 
   return userId;
 }
 
+const DEMO_SCHEDULES: {
+  code: string;
+  name: string;
+  scheduleType: 'CONTINUO' | 'DISCONTINUO' | 'LACTANCIA' | 'ESTUDIANTIL_DOCENCIA';
+  description: string;
+  breakMinutes: number | null;
+  classMinutes: number | null;
+  replacementMinutes: number | null;
+  markToleranceMinutes: number | null;
+  segments: { segmentType: 'JORNADA' | 'CLASES' | 'DESCANSO'; label: string; start: string; end: string }[];
+}[] = [
+  {
+    code: 'CONT-0800',
+    name: 'Continuo 08:00–16:00',
+    scheduleType: 'CONTINUO',
+    description: 'Jornada continua de 8 horas con refrigerio incluido en el intervalo (demo).',
+    breakMinutes: null,
+    classMinutes: null,
+    replacementMinutes: null,
+    markToleranceMinutes: null,
+    segments: [{ segmentType: 'JORNADA', label: 'Jornada continua', start: '08:00', end: '16:00' }],
+  },
+  {
+    code: 'DISC-0800',
+    name: 'Discontinuo 08:00–12:00 / 14:00–18:00',
+    scheduleType: 'DISCONTINUO',
+    description: 'Dos turnos de 4 horas con descanso mínimo de 2 horas no computable (demo).',
+    breakMinutes: 120,
+    classMinutes: null,
+    replacementMinutes: null,
+    markToleranceMinutes: null,
+    segments: [
+      { segmentType: 'JORNADA', label: 'Turno mañana', start: '08:00', end: '12:00' },
+      { segmentType: 'JORNADA', label: 'Turno tarde', start: '14:00', end: '18:00' },
+    ],
+  },
+  {
+    code: 'LACT-0930',
+    name: 'Lactancia 09:30–12:30 / 14:30–18:30',
+    scheduleType: 'LACTANCIA',
+    description: 'Jornada efectiva de 7 horas (demo); medio día 3,5 horas.',
+    breakMinutes: null,
+    classMinutes: null,
+    replacementMinutes: null,
+    markToleranceMinutes: null,
+    segments: [
+      { segmentType: 'JORNADA', label: 'Turno mañana', start: '09:30', end: '12:30' },
+      { segmentType: 'JORNADA', label: 'Turno tarde', start: '14:30', end: '18:30' },
+    ],
+  },
+  {
+    code: 'DOC-MANANA',
+    name: 'Docencia mañana (demo)',
+    scheduleType: 'ESTUDIANTIL_DOCENCIA',
+    description:
+      'Franja de clases 08:30–10:30, trabajo 10:30–12:30 y 14:30–19:30; reposición y tolerancia configurables (demo). Medio día pendiente #6.',
+    breakMinutes: null,
+    classMinutes: 120,
+    replacementMinutes: 60,
+    markToleranceMinutes: 5,
+    segments: [
+      { segmentType: 'CLASES', label: 'Clases', start: '08:30', end: '10:30' },
+      { segmentType: 'JORNADA', label: 'Trabajo mañana', start: '10:30', end: '12:30' },
+      { segmentType: 'JORNADA', label: 'Trabajo tarde', start: '14:30', end: '19:30' },
+    ],
+  },
+];
+
+const DEMO_SCHEDULE_ASSIGNMENTS: { institutionalId: string; scheduleCode: string }[] = [
+  { institutionalId: 'DIR-001', scheduleCode: 'CONT-0800' },
+  { institutionalId: 'RRHH-001', scheduleCode: 'CONT-0800' },
+  { institutionalId: 'SIS-001', scheduleCode: 'DISC-0800' },
+  { institutionalId: 'SIS-002', scheduleCode: 'DOC-MANANA' },
+  { institutionalId: 'SIS-003', scheduleCode: 'LACT-0930' },
+];
+
+const DEMO_HOLIDAYS: { year: number; date: string; name: string }[] = [
+  { year: 2026, date: '2026-01-01', name: 'Año Nuevo (demo no oficial)' },
+  { year: 2026, date: '2026-05-01', name: 'Día del Trabajo (demo no oficial)' },
+  { year: 2026, date: '2026-08-06', name: 'Efeméride nacional (demo no oficial)' },
+  { year: 2026, date: '2026-12-25', name: 'Navidad (demo no oficial)' },
+  { year: 2027, date: '2027-01-01', name: 'Año Nuevo (demo no oficial)' },
+  { year: 2027, date: '2027-05-01', name: 'Día del Trabajo (demo no oficial)' },
+  { year: 2027, date: '2027-08-06', name: 'Efeméride nacional (demo no oficial)' },
+  { year: 2027, date: '2027-12-25', name: 'Navidad (demo no oficial)' },
+];
+
 async function run(): Promise<void> {
   const pool = createPool(config.databaseUrl as string);
   try {
@@ -319,6 +406,135 @@ async function run(): Promise<void> {
           `INSERT INTO employee_supervisors (employee_id, supervisor_id, valid_from, notes, created_by)
            VALUES ($1, $2, DATE '2025-01-02', 'Asignación inicial (seed demo)', $3)`,
           [employeeId, supervisorId, userIds.get(adminUser.email) ?? null],
+        );
+      }
+
+      // --- Etapa 3: horarios, asignaciones, CAS y calendario demo (solo desarrollo) ---
+      const actorId = userIds.get(adminUser.email) ?? null;
+      const scheduleIds = new Map<string, string>();
+      for (const schedule of DEMO_SCHEDULES) {
+        const existing = await client.query<{ id: string }>(
+          'SELECT id FROM work_schedules WHERE code = $1',
+          [schedule.code],
+        );
+        let scheduleId = existing.rows[0]?.id;
+        if (!scheduleId) {
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO work_schedules (
+               code, name, schedule_type, description, break_minutes, class_minutes,
+               replacement_minutes, mark_tolerance_minutes, active, created_by, updated_by
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9, $9)
+             RETURNING id`,
+            [
+              schedule.code,
+              schedule.name,
+              schedule.scheduleType,
+              schedule.description,
+              schedule.breakMinutes,
+              schedule.classMinutes,
+              schedule.replacementMinutes,
+              schedule.markToleranceMinutes,
+              actorId,
+            ],
+          );
+          scheduleId = inserted.rows[0]?.id;
+          if (!scheduleId) {
+            throw new Error('No se pudo crear el horario demo');
+          }
+          for (let index = 0; index < schedule.segments.length; index += 1) {
+            const segment = schedule.segments[index];
+            if (!segment) continue;
+            await client.query(
+              `INSERT INTO schedule_segments (
+                 schedule_id, segment_type, label, start_time, end_time, sort_order
+               )
+               VALUES ($1, $2, $3, $4, $5, $6)`,
+              [scheduleId, segment.segmentType, segment.label, segment.start, segment.end, index],
+            );
+          }
+        }
+        scheduleIds.set(schedule.code, scheduleId);
+      }
+
+      for (const assignment of DEMO_SCHEDULE_ASSIGNMENTS) {
+        const employeeId = employeeIds.get(assignment.institutionalId);
+        const scheduleId = scheduleIds.get(assignment.scheduleCode);
+        if (!employeeId || !scheduleId) continue;
+        const existing = await client.query(
+          'SELECT 1 FROM employee_schedule_assignments WHERE employee_id = $1 LIMIT 1',
+          [employeeId],
+        );
+        if (existing.rowCount && existing.rowCount > 0) continue;
+        await client.query(
+          `INSERT INTO employee_schedule_assignments (
+             employee_id, schedule_id, valid_from, notes, created_by
+           )
+           VALUES ($1, $2, DATE '2025-01-02', 'Asignación inicial (seed demo)', $3)`,
+          [employeeId, scheduleId, actorId],
+        );
+      }
+
+      for (const employee of DEMO_EMPLOYEES) {
+        const employeeId = employeeIds.get(employee.institutionalId);
+        if (!employeeId) continue;
+        const existing = await client.query(
+          'SELECT 1 FROM cas_records WHERE employee_id = $1 LIMIT 1',
+          [employeeId],
+        );
+        if (existing.rowCount && existing.rowCount > 0) continue;
+        await client.query(
+          `INSERT INTO cas_records (
+             employee_id, recognized_seniority_date, effective_date,
+             evidence_reference, notes, created_by
+           )
+           VALUES ($1, $2, $3, $4, 'Registro CAS ficticio de desarrollo', $5)`,
+          [
+            employeeId,
+            employee.recognizedSeniorityDate,
+            employee.hireDate,
+            `SEED-DEMO-CAS-${employee.institutionalId}`,
+            actorId,
+          ],
+        );
+      }
+
+      const calendarYearIds = new Map<number, string>();
+      for (const year of [2026, 2027]) {
+        const existing = await client.query<{ id: string }>(
+          'SELECT id FROM work_calendars WHERE year = $1',
+          [year],
+        );
+        let calendarYearId = existing.rows[0]?.id;
+        if (!calendarYearId) {
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO work_calendars (year, name, notes, active, created_by, updated_by)
+             VALUES ($1, $2, $3, TRUE, $4, $4)
+             RETURNING id`,
+            [
+              year,
+              `Gestión ${year} (demo)`,
+              'Calendario ficticio de desarrollo; lista oficial de feriados pendiente de RR. HH.',
+              actorId,
+            ],
+          );
+          calendarYearId = inserted.rows[0]?.id;
+          if (!calendarYearId) {
+            throw new Error('No se pudo crear el año laboral demo');
+          }
+        }
+        calendarYearIds.set(year, calendarYearId);
+      }
+      for (const holiday of DEMO_HOLIDAYS) {
+        const calendarYearId = calendarYearIds.get(holiday.year);
+        if (!calendarYearId) continue;
+        await client.query(
+          `INSERT INTO holidays (
+             calendar_year_id, holiday_date, name, is_official, notes, created_by, updated_by
+           )
+           VALUES ($1, $2, $3, FALSE, 'Feriado demo no oficial; pendiente lista oficial de RR. HH.', $4, $4)
+           ON CONFLICT (holiday_date) DO NOTHING`,
+          [calendarYearId, holiday.date, holiday.name, actorId],
         );
       }
     });

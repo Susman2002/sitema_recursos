@@ -1,0 +1,428 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Saldos iniciales</h2>
+      <p class="muted">
+        Carga histórica de saldos con formato técnico provisional
+        <strong>TECHNICAL_PROVISIONAL_V1</strong>; el formato oficial está pendiente de RR. HH.
+        (#10). La confirmación es atómica y queda auditada.
+      </p>
+    </div>
+    @if (canWrite()) {
+      <p-button label="Nueva importación" icon="pi pi-upload" (onClick)="openImport()" />
+    }
+  </div>
+
+  <div class="form-row">
+    <div class="field">
+      <label for="balances-year">Gestión</label>
+      <input
+        pInputText
+        id="balances-year"
+        name="yearInput"
+        type="number"
+        min="2000"
+        max="2200"
+        [(ngModel)]="yearInput"
+      />
+    </div>
+    <div class="actions">
+      <p-button
+        label="Consultar"
+        icon="pi pi-search"
+        [loading]="loading()"
+        (onClick)="load()"
+      />
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  @if (lastCommit(); as commit) {
+    <p class="muted">
+      Última importación confirmada: {{ commit.id }} · {{ formatDateTime(commit.importedAt) }} ·
+      {{ commit.rowCount }} fila(s) · autorización {{ commit.authorizationReference }}.
+    </p>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Importaciones confirmadas</h3>
+      <p class="muted">Historial de importaciones de la gestión seleccionada.</p>
+    </div>
+  </div>
+  @if (loading()) {
+    <p class="empty-state">Cargando información…</p>
+  } @else if ((overview()?.imports?.length ?? 0) === 0) {
+    <p class="empty-state">No hay importaciones de saldos iniciales para la gestión.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Importación</th>
+            <th>Fuente</th>
+            <th>Autorización</th>
+            <th>Filas</th>
+            <th>Total saldo</th>
+            <th>Arrastre</th>
+            <th>Importado por</th>
+            <th>Fecha</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of overview()?.imports ?? []; track item.id) {
+            <tr>
+              <td>{{ item.id }}</td>
+              <td>{{ item.sourceReference }}</td>
+              <td>{{ item.authorizationReference }}</td>
+              <td>{{ item.rowCount }}</td>
+              <td>{{ item.totalBalanceDays }}</td>
+              <td>{{ item.totalCarriedOverDays }}</td>
+              <td>{{ item.importedByName ?? item.importedBy }}</td>
+              <td>{{ formatDateTime(item.importedAt) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Saldos registrados en la gestión {{ selectedYear() ?? '—' }}</h3>
+      <p class="muted">Saldos iniciales trazables con evidencia de respaldo.</p>
+    </div>
+  </div>
+  @if (loading()) {
+    <p class="empty-state">Cargando saldos…</p>
+  } @else if ((overview()?.balances?.length ?? 0) === 0) {
+    <p class="empty-state">No hay saldos iniciales registrados para la gestión.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Funcionario</th>
+            <th>Saldo total</th>
+            <th>Arrastre</th>
+            <th>Evidencia</th>
+            <th>Notas</th>
+            <th>Creado</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (balance of overview()?.balances ?? []; track balance.id) {
+            <tr>
+              <td>{{ balance.institutionalId }} · {{ balance.employeeName }}</td>
+              <td><strong>{{ balance.balanceDays }}</strong></td>
+              <td>{{ balance.carriedOverDays }}</td>
+              <td>{{ balance.evidenceReference }}</td>
+              <td>{{ balance.notes ?? '—' }}</td>
+              <td>{{ formatDateTime(balance.createdAt) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <h3>Conciliación contra libro de movimientos</h3>
+  @if (reconciliation(); as rec) {
+    <p class="muted">
+      Formato {{ rec.format }} · {{ rec.importCount }} importación(es) · {{ rec.balanceCount }}
+      saldo(s) registrado(s).
+    </p>
+    <div class="table-wrap">
+      <table class="data-table">
+        <tbody>
+          <tr>
+            <th>Total planilla (saldo)</th>
+            <td>{{ rec.planillaTotalBalanceDays }} días</td>
+          </tr>
+          <tr>
+            <th>Arrastre planilla</th>
+            <td>{{ rec.planillaTotalCarriedOverDays }} días</td>
+          </tr>
+          <tr>
+            <th>Total libro (saldo inicial + arrastre)</th>
+            <td>{{ rec.ledgerTotalDays }} días</td>
+          </tr>
+          <tr>
+            <th>Días no arrastrados en libro</th>
+            <td>{{ rec.ledgerNewDays }} días</td>
+          </tr>
+          <tr>
+            <th>Diferencia</th>
+            <td>{{ rec.differenceDays }} días</td>
+          </tr>
+          <tr>
+            <th>Estado</th>
+            <td>
+              <p-tag
+                [value]="rec.reconciled ? 'Conciliado' : 'Con diferencias'"
+                [severity]="rec.reconciled ? 'success' : 'danger'"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    @if (rec.rows.length > 0) {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Funcionario</th>
+              <th>Saldo planilla</th>
+              <th>Arrastre</th>
+              <th>Libro</th>
+              <th>Diferencia</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rec.rows; track row.employeeId) {
+              <tr>
+                <td>{{ row.institutionalId }} · {{ row.employeeName }}</td>
+                <td>{{ row.balanceDays }}</td>
+                <td>{{ row.carriedOverDays }}</td>
+                <td>{{ row.ledgerDays }}</td>
+                <td>{{ row.differenceDays }}</td>
+                <td>
+                  <p-tag
+                    [value]="row.reconciled ? 'OK' : 'Diferencia'"
+                    [severity]="row.reconciled ? 'success' : 'danger'"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    @if (rec.warnings.length > 0) {
+      <ul class="muted">
+        @for (warning of rec.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+  } @else if (loading()) {
+    <p class="empty-state">Cargando conciliación…</p>
+  } @else {
+    <p class="empty-state">Sin información de conciliación para la gestión.</p>
+  }
+</p-card>
+
+@if (canWrite()) {
+  <p-dialog
+    header="Importar saldos iniciales"
+    [visible]="dialogVisible()"
+    (visibleChange)="dialogVisible.set($event)"
+    [modal]="true"
+    [style]="{ width: '900px' }"
+  >
+    <form class="form-grid" (ngSubmit)="runPreview()">
+      <p class="muted">
+        Formato técnico provisional (#10): arreglo JSON de filas con
+        <code>institutionalId</code>, <code>balanceDays</code>,
+        <code>carriedOverDays</code> y <code>evidenceReference</code>. Saldo y arrastre usan
+        decimales; el arrastre no puede superar el saldo total.
+      </p>
+      <div class="form-row">
+        <div class="field">
+          <label for="import-year">Gestión</label>
+          <input
+            pInputText
+            id="import-year"
+            name="importYear"
+            type="number"
+            min="2000"
+            max="2200"
+            [(ngModel)]="form.year"
+          />
+        </div>
+        <div class="field">
+          <label for="import-source">Referencia de la planilla o fuente</label>
+          <input
+            pInputText
+            id="import-source"
+            name="importSource"
+            maxlength="300"
+            [(ngModel)]="form.sourceReference"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="import-auth">Referencia de autorización (obligatoria al confirmar)</label>
+        <input
+          pInputText
+          id="import-auth"
+          name="importAuth"
+          maxlength="300"
+          [(ngModel)]="form.authorizationReference"
+        />
+      </div>
+      <div class="field">
+        <label for="import-notes">Notas (opcional)</label>
+        <input
+          pInputText
+          id="import-notes"
+          name="importNotes"
+          maxlength="1000"
+          [(ngModel)]="form.notes"
+        />
+      </div>
+      <div class="field">
+        <label for="import-rows">Filas JSON</label>
+        <textarea
+          id="import-rows"
+          name="importRows"
+          rows="8"
+          [(ngModel)]="form.rowsText"
+          aria-label="Filas JSON de saldos iniciales"
+        ></textarea>
+      </div>
+
+      @if (formError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button
+          label="Previsualizar"
+          icon="pi pi-eye"
+          [loading]="previewing()"
+          (onClick)="runPreview()"
+        />
+        <p-button
+          label="Confirmar importación"
+          icon="pi pi-check"
+          severity="success"
+          [loading]="committing()"
+          [disabled]="preview()?.valid === false"
+          (onClick)="commit()"
+        />
+        <p-button
+          label="Cerrar"
+          severity="secondary"
+          [text]="true"
+          (onClick)="dialogVisible.set(false)"
+        />
+      </div>
+    </form>
+
+    @if (preview(); as result) {
+      <h3 class="section-title">Previsualización</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <tbody>
+            <tr>
+              <th>Gestión / formato</th>
+              <td>{{ result.year }} · {{ result.format }}</td>
+            </tr>
+            <tr>
+              <th>Filas válidas / totales</th>
+              <td>{{ result.validRowCount }} / {{ result.rowCount }}</td>
+            </tr>
+            <tr>
+              <th>Total saldo / arrastre / nuevo</th>
+              <td>{{ result.totalBalanceDays }} / {{ result.totalCarriedOverDays }} / {{ result.computedNewDays }}</td>
+            </tr>
+            <tr>
+              <th>Resultado</th>
+              <td>
+                <p-tag
+                  [value]="result.valid ? 'Válida' : 'Con errores'"
+                  [severity]="result.valid ? 'success' : 'danger'"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      @if (result.errors.length > 0) {
+        <h3 class="section-title">Errores detectados (no se modifica ningún saldo)</h3>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Ubicación</th>
+                <th>Funcionario</th>
+                <th>Campo</th>
+                <th>Código</th>
+                <th>Mensaje</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (issue of result.errors; track $index) {
+                <tr>
+                  <td>{{ issueLabel(issue.rowIndex) }}</td>
+                  <td>{{ issue.institutionalId ?? '—' }}</td>
+                  <td>{{ issue.field ?? '—' }}</td>
+                  <td>{{ issue.code }}</td>
+                  <td>{{ issue.message }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Fila</th>
+              <th>Identificador</th>
+              <th>Funcionario</th>
+              <th>Saldo</th>
+              <th>Arrastre</th>
+              <th>Evidencia</th>
+              <th>Estado</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of result.rows; track row.rowIndex) {
+              <tr>
+                <td>{{ row.rowIndex + 1 }}</td>
+                <td>{{ row.institutionalId }}</td>
+                <td>{{ row.employeeName ?? 'No encontrado' }}</td>
+                <td>{{ row.balanceDays ?? '—' }}</td>
+                <td>{{ row.carriedOverDays ?? '—' }}</td>
+                <td>{{ row.evidenceReference ?? '—' }}</td>
+                <td>
+                  <p-tag
+                    [value]="row.valid ? 'Válida' : 'Inválida'"
+                    [severity]="row.valid ? 'success' : 'danger'"
+                  />
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <ul class="muted">
+        @for (warning of result.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+  </p-dialog>
+}

@@ -39,7 +39,15 @@ export type PermissionCode =
   | 'employees.read'
   | 'employees.write'
   | 'employees.read.scope'
-  | 'hierarchy.write';
+  | 'hierarchy.write'
+  | 'schedules.read'
+  | 'schedules.write'
+  | 'vacation-rules.read'
+  | 'vacation-rules.write'
+  | 'calendar.read'
+  | 'calendar.write'
+  | 'initial-balances.read'
+  | 'initial-balances.write';
 
 export interface RoleSummary {
   id: string;
@@ -221,4 +229,518 @@ export interface AuditLogEntry {
   outcome: AuditOutcome;
   detail: Record<string, unknown> | null;
   createdAt: string;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Etapa 3: horarios, CAS, reglas de vacaciones, calendario y saldos iniciales */
+/* -------------------------------------------------------------------------- */
+
+export type ScheduleType = 'CONTINUO' | 'DISCONTINUO' | 'LACTANCIA' | 'ESTUDIANTIL_DOCENCIA';
+
+export const SCHEDULE_TYPES: readonly ScheduleType[] = [
+  'CONTINUO',
+  'DISCONTINUO',
+  'LACTANCIA',
+  'ESTUDIANTIL_DOCENCIA',
+];
+
+export type ScheduleSegmentType = 'JORNADA' | 'CLASES' | 'DESCANSO';
+
+export const SCHEDULE_SEGMENT_TYPES: readonly ScheduleSegmentType[] = [
+  'JORNADA',
+  'CLASES',
+  'DESCANSO',
+];
+
+export interface ScheduleSegment {
+  id: string;
+  scheduleId: string;
+  segmentType: ScheduleSegmentType;
+  label: string;
+  startTime: string;
+  endTime: string;
+  sortOrder: number;
+  durationMinutes: number;
+}
+
+export interface WorkSchedule {
+  id: string;
+  code: string;
+  name: string;
+  scheduleType: ScheduleType;
+  description: string | null;
+  breakMinutes: number | null;
+  classMinutes: number | null;
+  replacementMinutes: number | null;
+  markToleranceMinutes: number | null;
+  active: boolean;
+  workMinutes: number;
+  halfDayMinutes: number | null;
+  halfDayEnabled: boolean;
+  halfDayReason: string | null;
+  segments: ScheduleSegment[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduleSegmentInput {
+  segmentType: ScheduleSegmentType;
+  label?: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface CreateScheduleRequest {
+  code: string;
+  name: string;
+  scheduleType: ScheduleType;
+  description?: string | null;
+  breakMinutes?: number | null;
+  classMinutes?: number | null;
+  replacementMinutes?: number | null;
+  markToleranceMinutes?: number | null;
+  active?: boolean;
+  segments: ScheduleSegmentInput[];
+}
+
+export interface UpdateScheduleRequest {
+  name?: string;
+  description?: string | null;
+  scheduleType?: ScheduleType;
+  breakMinutes?: number | null;
+  classMinutes?: number | null;
+  replacementMinutes?: number | null;
+  markToleranceMinutes?: number | null;
+  active?: boolean;
+  segments?: ScheduleSegmentInput[];
+}
+
+export interface EmployeeScheduleAssignment {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  institutionalId: string;
+  scheduleId: string;
+  scheduleCode: string;
+  scheduleName: string;
+  scheduleType: ScheduleType;
+  validFrom: string;
+  validTo: string | null;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface CreateScheduleAssignmentRequest {
+  scheduleId: string;
+  validFrom: string;
+  validTo?: string | null;
+  notes?: string | null;
+}
+
+export interface UpdateScheduleAssignmentRequest {
+  validTo?: string | null;
+  notes?: string | null;
+}
+
+export interface CasRecord {
+  id: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  recognizedSeniorityDate: string;
+  effectiveDate: string;
+  evidenceReference: string;
+  notes: string | null;
+  createdAt: string;
+  createdBy: string | null;
+}
+
+export interface CreateCasRecordRequest {
+  recognizedSeniorityDate: string;
+  effectiveDate: string;
+  evidenceReference: string;
+  notes?: string | null;
+}
+
+export type VacationRuleStatus = 'PENDING_RRHH' | 'CONFIRMED';
+
+export interface VacationEntitlementRange {
+  id: string;
+  minYears: number;
+  maxYears: number | null;
+  annualDays: string;
+}
+
+export interface VacationEntitlementVersion {
+  id: string;
+  versionNumber: number;
+  effectiveFrom: string;
+  status: VacationRuleStatus;
+  sourceReference: string;
+  notes: string | null;
+  createdAt: string;
+  ranges: VacationEntitlementRange[];
+}
+
+export interface EntitlementRangeInput {
+  minYears: number;
+  maxYears?: number | null;
+  annualDays: string | number;
+}
+
+export interface CreateEntitlementVersionRequest {
+  effectiveFrom: string;
+  sourceReference: string;
+  notes?: string | null;
+  ranges: EntitlementRangeInput[];
+}
+
+export interface EvaluateEntitlementRequest {
+  employeeId?: string;
+  recognizedSeniorityDate?: string;
+  asOfDate?: string;
+}
+
+export interface EntitlementEvaluation {
+  asOfDate: string;
+  recognizedSeniorityDate: string;
+  completedYears: number;
+  entitlementDays: string | null;
+  versionId: string | null;
+  versionNumber: number | null;
+  ruleStatus: VacationRuleStatus | null;
+  pendingReason: string | null;
+  warnings: string[];
+}
+
+export interface VacationAccrualRate {
+  annualEntitlementDays: string;
+  dailyRate: string;
+}
+
+export interface AccrualRateInput {
+  annualEntitlementDays: string | number;
+  dailyRate: string | number;
+}
+
+export interface VacationAccrualVersion {
+  id: string;
+  versionNumber: number;
+  effectiveFrom: string;
+  status: 'PENDING_RRHH';
+  sourceReference: string;
+  notes: string | null;
+  createdAt: string;
+  rates: VacationAccrualRate[];
+}
+
+export interface CreateAccrualVersionRequest {
+  effectiveFrom: string;
+  sourceReference: string;
+  notes?: string | null;
+  rates: AccrualRateInput[];
+}
+
+export interface AccrualRulesOverview {
+  engineEnabled: false;
+  enginePendingReason: string;
+  precisionNote: string;
+  warnings: string[];
+  versions: VacationAccrualVersion[];
+}
+
+export interface SimulateAccrualRequest {
+  recognizedSeniorityDate: string;
+  fromDate: string;
+  toDate: string;
+  versionId?: string;
+}
+
+export interface AccrualSimulationMonth {
+  month: string;
+  calendarDays: number;
+  weekdays: number;
+  holidayWeekdays: number;
+  businessDays: number;
+  accruedWeekdaysOnly: string;
+  accruedExcludingHolidays: string;
+}
+
+export interface AccrualAppliedRate {
+  versionId: string;
+  versionNumber: number;
+  effectiveFrom: string;
+  annualEntitlementDays: string;
+  dailyRate: string;
+}
+
+export interface AccrualSimulationHoliday {
+  date: string;
+  name: string;
+  isOfficial: boolean;
+}
+
+export interface AccrualSimulation {
+  simulationOnly: true;
+  engineEnabled: false;
+  recognizedSeniorityDate: string;
+  fromDate: string;
+  toDate: string;
+  versionMode: 'LATEST_EFFECTIVE' | 'FIXED_VERSION';
+  totalCalendarDays: number;
+  totalWeekdays: number;
+  totalHolidayWeekdays: number;
+  totalBusinessDays: number;
+  accruedWeekdaysOnly: string;
+  accruedExcludingHolidays: string;
+  months: AccrualSimulationMonth[];
+  holidaysUsed: AccrualSimulationHoliday[];
+  appliedRates: AccrualAppliedRate[];
+  warnings: string[];
+}
+
+export type HolidayPolicy = 'EXCLUIR' | 'BLOQUEAR';
+
+export const HOLIDAY_POLICIES: readonly HolidayPolicy[] = ['EXCLUIR', 'BLOQUEAR'];
+
+export interface WorkCalendarYear {
+  id: string;
+  year: number;
+  name: string;
+  notes: string | null;
+  active: boolean;
+  holidaysCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateCalendarYearRequest {
+  year: number;
+  name?: string;
+  notes?: string | null;
+  active?: boolean;
+}
+
+export interface UpdateCalendarYearRequest {
+  name?: string;
+  notes?: string | null;
+  active?: boolean;
+}
+
+export interface Holiday {
+  id: string;
+  calendarYearId: string;
+  year: number;
+  date: string;
+  name: string;
+  isOfficial: boolean;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateHolidayRequest {
+  year: number;
+  date: string;
+  name: string;
+  isOfficial?: boolean;
+  notes?: string | null;
+}
+
+export interface UpdateHolidayRequest {
+  date?: string;
+  name?: string;
+  isOfficial?: boolean;
+  notes?: string | null;
+}
+
+export interface HolidayImportItem {
+  date: string;
+  name: string;
+  isOfficial?: boolean;
+}
+
+export interface ImportHolidaysRequest {
+  year: number;
+  sourceReference: string;
+  replaceExisting?: boolean;
+  holidays: HolidayImportItem[];
+}
+
+export interface CalendarDay {
+  date: string;
+  year: number;
+  calendarYearExists: boolean;
+  dayOfWeek: number;
+  isWeekend: boolean;
+  isHoliday: boolean;
+  holiday: Holiday | null;
+  isBusinessDay: boolean;
+  warning: string | null;
+}
+
+export type CalendarRequestType = 'PERMISO' | 'VACACION';
+
+export const CALENDAR_REQUEST_TYPES: readonly CalendarRequestType[] = ['PERMISO', 'VACACION'];
+
+export interface CalendarRangeIssue {
+  code: string;
+  message: string;
+  date?: string;
+}
+
+export interface CalendarRangeHoliday {
+  date: string;
+  name: string;
+  isOfficial: boolean;
+}
+
+export interface CalendarRangeCheck {
+  startDate: string;
+  endDate: string;
+  requestType: CalendarRequestType;
+  valid: boolean;
+  totalCalendarDays: number;
+  weekdays: number;
+  holidayWeekdays: number;
+  holidays: CalendarRangeHoliday[];
+  effectiveDays: number;
+  policy: HolidayPolicy | null;
+  policyApplied: 'NOT_APPLICABLE' | 'EXCLUIR' | 'BLOQUEAR' | 'UNDEFINED';
+  errors: CalendarRangeIssue[];
+}
+
+export interface CalendarSettings {
+  holidayInVacationRangePolicy: HolidayPolicy | null;
+  holidayPolicyPending: true;
+  accrualEngineEnabled: false;
+  updatedAt: string | null;
+  notes: string[];
+}
+
+export interface UpdateCalendarSettingsRequest {
+  holidayInVacationRangePolicy: HolidayPolicy | null;
+}
+
+export const INITIAL_BALANCE_FORMAT = 'TECHNICAL_PROVISIONAL_V1' as const;
+
+export interface InitialBalanceRowInput {
+  institutionalId: string;
+  balanceDays: string | number;
+  carriedOverDays: string | number;
+  evidenceReference: string;
+  notes?: string | null;
+}
+
+export interface InitialBalanceImportRequest {
+  year: number;
+  sourceReference: string;
+  authorizationReference?: string;
+  notes?: string | null;
+  rows: InitialBalanceRowInput[];
+}
+
+export interface InitialBalanceIssue {
+  rowIndex: number | null;
+  institutionalId: string | null;
+  field: string | null;
+  code: string;
+  message: string;
+}
+
+export interface InitialBalancePreviewRow {
+  rowIndex: number;
+  institutionalId: string;
+  employeeId: string | null;
+  employeeName: string | null;
+  employmentStatus: string | null;
+  balanceDays: string | null;
+  carriedOverDays: string | null;
+  evidenceReference: string | null;
+  notes: string | null;
+  valid: boolean;
+}
+
+export interface InitialBalancePreview {
+  format: typeof INITIAL_BALANCE_FORMAT;
+  formatPending: true;
+  year: number;
+  sourceReference: string;
+  authorizationReferencePresent: boolean;
+  valid: boolean;
+  rowCount: number;
+  validRowCount: number;
+  totalBalanceDays: string;
+  totalCarriedOverDays: string;
+  computedNewDays: string;
+  errors: InitialBalanceIssue[];
+  rows: InitialBalancePreviewRow[];
+  warnings: string[];
+}
+
+export interface InitialBalance {
+  id: string;
+  importId: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  balanceDays: string;
+  carriedOverDays: string;
+  evidenceReference: string;
+  notes: string | null;
+  createdAt: string;
+}
+
+export interface InitialBalanceImportSummary {
+  id: string;
+  year: number;
+  format: string;
+  sourceReference: string;
+  authorizationReference: string;
+  rowCount: number;
+  totalBalanceDays: string;
+  totalCarriedOverDays: string;
+  importedBy: string;
+  importedByName: string | null;
+  importedAt: string;
+}
+
+export interface InitialBalanceCommitResult extends InitialBalanceImportSummary {
+  rows: InitialBalance[];
+}
+
+export interface InitialBalanceOverview {
+  year: number | null;
+  imports: InitialBalanceImportSummary[];
+  balances: InitialBalance[];
+}
+
+export interface InitialBalanceReconciliationRow {
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  balanceDays: string;
+  carriedOverDays: string;
+  ledgerDays: string;
+  differenceDays: string;
+  reconciled: boolean;
+}
+
+export interface InitialBalanceReconciliation {
+  year: number;
+  format: typeof INITIAL_BALANCE_FORMAT;
+  formatPending: true;
+  planillaTotalBalanceDays: string;
+  planillaTotalCarriedOverDays: string;
+  ledgerTotalDays: string;
+  ledgerCarriedOverDays: string;
+  ledgerNewDays: string;
+  differenceDays: string;
+  reconciled: boolean;
+  importCount: number;
+  balanceCount: number;
+  imports: InitialBalanceImportSummary[];
+  rows: InitialBalanceReconciliationRow[];
+  warnings: string[];
 }
