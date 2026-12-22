@@ -1,0 +1,28 @@
+<p-card header="Estado del sistema">
+  <p>Verificación inicial de la API y de PostgreSQL (Etapa 1).</p>
+
+  <div class="status-row">
+    <span class="status-row__label">API:</span>
+    <p-tag [value]="apiLabel()" [severity]="apiSeverity()" />
+  </div>
+
+  <div class="status-row">
+    <span class="status-row__label">Base de datos:</span>
+    <p-tag [value]="databaseLabel()" [severity]="databaseSeverity()" />
+  </div>
+
+  @if (health(); as current) {
+    <p class="timestamp">Última verificación: {{ current.timestamp }}</p>
+  }
+
+  @if (error(); as message) {
+    <p class="error">{{ message }}</p>
+  }
+
+  <p-button
+    label="Volver a verificar"
+    icon="pi pi-refresh"
+    [loading]="loading()"
+    (onClick)="refresh()"
+  />
+</p-card>

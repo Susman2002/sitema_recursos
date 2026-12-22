@@ -1,0 +1,22 @@
+.status-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.status-row__label {
+  min-width: 7.5rem;
+  font-weight: 600;
+}
+
+.timestamp {
+  margin: 1rem 0;
+  font-size: 0.85rem;
+  color: #52606d;
+}
+
+.error {
+  color: #b42318;
+  font-weight: 500;
+}

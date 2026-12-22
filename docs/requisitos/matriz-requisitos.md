@@ -1,0 +1,78 @@
+# Matriz de requisitos y trazabilidad (Fase 0.2)
+
+**Estados:** `CONFIRMADA` (regla aprobada), `CONFIGURABLE` (parámetro administrable), `PENDIENTE_RRHH` (no se implementa como norma definitiva).
+**Fuentes:** `AGENTS.md` (prevalece) y `PLAN_DESARROLLO_AGENTES_IA.md` v1.1.
+**Módulos previstos:** API (`apps/api`) y Web (`apps/web`). Las pruebas se implementarán en las etapas indicadas.
+
+## Requisitos funcionales y reglas de negocio
+
+| ID | Requisito / regla | Fuente | Estado | Módulo | Prueba prevista |
+| --- | --- | --- | --- | --- | --- |
+| RF-001 | Autenticación con contraseña hasheada y JWT con expiración/renovación segura | AGENTS §14; Plan 2.2 | CONFIRMADA | API auth | Login, expiración, token inválido |
+| RF-002 | Roles `ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`; varios usuarios RRHH; autorización backend por recurso | AGENTS §5 | CONFIRMADA | API auth/permisos | Pruebas negativas por rol y por objeto |
+| RF-003 | Funcionarios, unidades, jerarquía con vigencia e historial; organigrama ficticio hasta entrega | AGENTS §5, §9 | CONFIGURABLE / PENDIENTE_RRHH (suplencias) | Funcionarios | CRUD, vigencias, acceso a subordinados |
+| RF-004 | Registro de CAS/antigüedad con fecha reconocida por RRHH, evidencia e historial | AGENTS §6; Plan 3.2 | CONFIRMADA | RRHH/CAS | Fronteras 1, 2 y 5 años (día anterior/exacto/siguiente) |
+| RN-001 | Escala: ≥1 y <2 años = 15 días; ≥2 y <5 = 20 días; ≥5 (incluye >10) = 30 días | AGENTS §6 | CONFIGURABLE con historial | Escalas | Pruebas de frontera; cambio de tramo no altera pasado |
+| RN-002 | Tramos y tasas administrables con vigencia; no hardcodear | AGENTS §6 | CONFIGURABLE | Parámetros | Cambio con vigencia futura |
+| RN-003 | Devengamiento diario L–V; tasa y redondeo definidos por RRHH; `0.0835 × 240 = 20.04`; ~261 L–V × 0.0625 = 16.3 | AGENTS §6; Plan 5.3, 3.3 | PENDIENTE_RRHH (motor desactivado) | Saldos | Simulador; no generar saldos definitivos sin aprobación |
+| RN-004 | No conceder días futuros no devengados; conservar saldo arrastrado; no modificar historial (solo asientos compensatorios) | AGENTS §6 | CONFIRMADA | Saldos | Libro auditable y arrastre entre gestiones |
+| RF-005 | Horarios individuales con vigencia e historial; continuo/discontinuo/lactancia/docencia | AGENTS §7 | CONFIRMADA | Horarios | CRUD con vigencias |
+| RN-005 | Medio día: continuo 4 h (8 h), discontinuo 4 h (8 h), lactancia 3,5 h (7 h) | AGENTS §7 | CONFIRMADA | Horarios | Cálculo por parámetros vigentes |
+| RN-006 | Estudiantil/docencia: franjas, reposición y tolerancia configurables; **medio día no implementado** | AGENTS §7 | PENDIENTE_RRHH | Horarios | Función bloqueada hasta definición |
+| RF-006 | Calendario laboral institucional y feriados oficiales editables, con historial | AGENTS §11; Plan 3.4 | CONFIRMADA | Calendario | CRUD y consulta por fecha |
+| RN-007 | Solo cuentan días L–V; no se piden permisos/vacaciones en feriado; feriado nunca descuenta | AGENTS §11 | CONFIRMADA | Calendario/Boletas | Bloqueo en feriado y fin de semana |
+| RN-008 | Feriado dentro de rango de vacaciones: `EXCLUIR` o `BLOQUEAR` | AGENTS §11 | PENDIENTE_RRHH (parámetro sin valor por defecto) | Calendario/Boletas | Mientras no se defina: bloquear envío del rango; probar ambas opciones |
+| RF-007 | Permiso con goce: medio día o día completo, máximo 2 días por gestión, adjunto obligatorio, tolerancia 5 min | AGENTS §8.1 | CONFIRMADA (aplicación de tolerancia PENDIENTE_RRHH) | Boletas | Límite 2 días, adjunto obligatorio, feriados |
+| RF-008 | Dos horas administrativas: bloques 30/60/90/120, máximo 120 min/mes consolidados, 24 h de anticipación; si es menor, emergencia con justificación | AGENTS §8.2 | CONFIRMADA | Boletas | Límite mensual, normal/emergencia, marcados |
+| RN-009 | Límite mensual de dos horas se calcula sobre boletas consolidadas por RRHH | AGENTS §8.2 | CONFIRMADA | Boletas/Saldos | Rechazadas y borradores no consumen límite |
+| RF-009 | Vacación a cuenta: máximo 5 días por gestión, solo saldo disponible, anticipación mínima 24 h, justificación, medio día o día completo | AGENTS §8.3 | CONFIRMADA | Boletas | Rechazo <24 h, límite 5 días, sin saldo futuro |
+| RN-010 | Vacación a cuenta obliga a reprogramación de vacaciones programadas afectadas, directo a RRHH | AGENTS §8.3, §12 | CONFIRMADA (plazos PENDIENTE_RRHH) | Reprogramaciones | Pendiente de reprogramación asociado |
+| RF-010 | Vacación programada: misma bolsa de saldo, 1 día hasta saldo disponible no comprometido, gestión siguiente, justificación; cambios aprobados por RRHH | AGENTS §8.4 | CONFIRMADA (feriados en rango PENDIENTE_RRHH) | Boletas/Reprogramaciones | Consumo de saldo disponible, bloqueo de feriados |
+| RN-011 | Estados oficiales únicos: `BORRADOR`, `ELABORADO`, `APROBADO`, `RECHAZADO`, `CONSOLIDADO`, `RECHAZADO_RRHH`; sin `ANULADO`, `AUTORIZADO` ni `OBSERVADO` | AGENTS §9 | CONFIRMADA | Boletas | Solo transiciones permitidas; resto rechazado |
+| RN-012 | Transiciones: BORRADOR→ELABORADO (funcionario); ELABORADO→APROBADO/RECHAZADO (superior); APROBADO→CONSOLIDADO/RECHAZADO_RRHH (RRHH) | AGENTS §9 | CONFIRMADA | Boletas | Pruebas de flujo y transiciones inválidas |
+| RN-013 | Rechazo automático desde `ELABORADO` por actor `SISTEMA`, libera reserva una vez; plazo configurable | AGENTS §9 | PENDIENTE_RRHH (desactivado) | Boletas/Scheduler | Tarea desactivada hasta definir plazo; idempotencia |
+| RN-014 | Nadie aprueba su propia boleta; aprobador solo subordinados vigentes | AGENTS §5, §9 | CONFIRMADA | Auth/Boletas | Pruebas negativas de autorización |
+| RN-015 | Borrador editable/eliminable, sin correlativo, sin QR, sin reserva | AGENTS §9 | CONFIRMADA | Boletas | Borrador no consume saldo ni correlativo |
+| RN-016 | Al pasar a `ELABORADO`: correlativo `NNNN/AAAA`, QR, bloqueo de edición/eliminación, reserva de vacaciones, bloqueo de nueva boleta del mismo tipo | AGENTS §9, §13 | CONFIRMADA | Boletas/Saldos/QR | Envío, correlativo, reserva y bloqueo |
+| RN-017 | Bloqueo de boleta activa por tipo mientras exista otra en `ELABORADO` o `APROBADO` hasta resolución terminal | AGENTS §9 | CONFIRMADA | Boletas | No duplicados activos; se libera al rechazar/consolidar |
+| RN-018 | La reserva empieza en `ELABORADO` (no en borrador) y sigue en `APROBADO`; rechazo libera una vez; consolidación convierte reserva en consumo sin doble descuento | AGENTS §10 | CONFIRMADA | Saldos | Concurrencia, transición duplicada, consolidación atómica |
+| RN-019 | Sin saldo negativo; disponibilidad descuenta consumos y reservas activas de cualquier tipo; devengamiento futuro no disponible | AGENTS §10 | CONFIRMADA | Saldos | Solicitudes simultáneas de varios tipos |
+| RN-020 | Libro de movimientos auditable con actor, fecha, motivo, referencia y tipo | AGENTS §6, §10 | CONFIRMADA | Saldos | Reconstrucción de saldo desde movimientos |
+| RF-011 | Reprogramación directa a RRHH, sin pasar por el inmediato superior; aprobación aplica cambio; rechazo conserva programación; historial no se sobrescribe | AGENTS §12 | CONFIRMADA (plazo PENDIENTE_RRHH) | Reprogramaciones | Flujo directo a RRHH, historial y auditoría |
+| RN-021 | Correlativo único `NNNN/AAAA` por gestión, asignado al pasar a `ELABORADO`, seguro ante concurrencia | AGENTS §13 | CONFIRMADA | Correlativos | Prueba de concurrencia y reinicio anual |
+| RN-022 | QR con token aleatorio no predecible, sin CI ni datos personales en claro; verificación con datos mínimos | AGENTS §13 | CONFIRMADA (contenido final PENDIENTE_RRHH) | QR/Verificación | Token único, no enumerable, sin datos sensibles |
+| RF-012 | Adjuntos digitales validados (MIME real, extensión, tamaño), almacenamiento privado y acceso autorizado | AGENTS §8, §14 | CONFIRMADA | Adjuntos | Acceso cruzado denegado; archivo inválido rechazado |
+| RF-013 | Auditoría de acciones sensibles y administrativas; logs sin contraseñas, tokens, CI ni datos sensibles | AGENTS §5, §14 | CONFIRMADA | Auditoría | Registro de actor/fecha/motivo; revisión de logs |
+| RF-014 | Reportes administrativos (no de asistencia diaria) y conciliación de saldos | Plan Etapa 8 | CONFIRMADA | Reportes | Reportes respetan permisos y cuadran con movimientos |
+| RNF-001 | Frontend no accede a PostgreSQL; backend es autoridad de validación y autorización | AGENTS §2, §5 | CONFIRMADA | Arquitectura | Revisión de código y pruebas API |
+| RNF-002 | Saldos, tasas y montos con `NUMERIC/DECIMAL` en PostgreSQL, nunca `float/real` | AGENTS §2, §6 | CONFIRMADA | Base de datos | Revisión de migraciones |
+| RNF-003 | Migraciones versionadas y reproducibles; sin operaciones destructivas en producción | AGENTS §2, §14 | CONFIRMADA | Base de datos | Migración desde base vacía |
+| RNF-004 | Monorepo Angular + PrimeNG, Express + TypeScript, PostgreSQL; sin microservicios ni otras tecnologías | AGENTS §2 | CONFIRMADA | Todo | Revisión de dependencias |
+| RNF-005 | Entorno local nativo, sin Docker ni contenedores | AGENTS §1 | CONFIRMADA | Operación | Revisión de archivos de infraestructura |
+
+## Diferencias entre el plan y `AGENTS.md` (prevalece AGENTS.md)
+
+| Tema | Plan v1.1 | AGENTS.md (vigente) |
+| --- | --- | --- |
+| Contenedores | Docker y Docker Compose | Prohibido Docker; entorno local nativo |
+| Escala de vacaciones | “Desde 2 años y menos de 5”; “desde 5 en adelante” | Al cumplir exactamente 2 años = 20; exactamente 5 años = 30 |
+| Vacación a cuenta | Requiere 24 h de anticipación (solo en plan) | Se mantiene en AGENTS.md §8.3 |
+| Rechazo automático | Mencionado como tarea programada | Actor `SISTEMA`, desde `ELABORADO`, plazo configurable, desactivado hasta definición |
+| Feriado en rango de vacaciones | Parámetro sin valor por defecto | Mientras no se defina: no permitir envío de rangos con feriados |
+
+## Trazabilidad requisito → módulo → prueba (plan de etapas)
+
+| Etapa | Requisitos principales | Módulos | Pruebas |
+| --- | --- | --- | --- |
+| 1 (actual) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
+| 2 | RF-001..004, RN-011..014 | Auth, usuarios/roles, funcionarios/jerarquía | Unitarias e integración API/BD, permisos |
+| 3 | RN-001..008 | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación |
+| 4 | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas | Concurrencia PostgreSQL, idempotencia |
+| 5 | RF-007..010, RN-009, RN-015..017 | Boletas de los cuatro tipos | Unitarias por tipo, límites y bloqueos |
+| 6 | RN-012..014, RF-011 | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
+| 7 | RN-021..022, RF-012 | Correlativo, QR, adjuntos, notificaciones | Concurrencia, privacidad, archivos |
+| 8 | RF-014 | Paneles y reportes | Conciliación y permisos |
+| 9 | Todos | Seguridad, E2E, UAT | E2E de escenarios 1–14 del plan |
+| 10 | RNF-003 | Producción, migración y operación | Backup/restauración, piloto |
+
+**Ver también:** [`pendientes-rrhh.md`](./pendientes-rrhh.md).
