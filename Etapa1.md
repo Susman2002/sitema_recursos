@@ -2,7 +2,7 @@
 
 **Fecha:** 21 de diciembre de 2026
 **Rama de trabajo:** `etapa-1` (creada desde `main`)
-**Estado:** Completada con pendientes documentados (ver sección 6)
+**Estado:** Completada con pendientes documentados (ver sección 6). Migración aplicada y verificada en PostgreSQL local.
 **Alcance del plan:** Etapa 0 (Fases 0.1–0.3, parcial) + Etapa 1 (Fases 1.1–1.3)
 
 ---
@@ -16,7 +16,7 @@
 | 0.2 Requisitos y dudas | `docs/requisitos/matriz-requisitos.md`, `docs/requisitos/pendientes-rrhh.md` | Hecho |
 | 0.3 Decisiones | ADR-001 (npm/local nativo) y ADR-002 (API/contratos/acceso provisional) | Parcial: ORM y JWT se definen después (indicación del responsable) |
 | 1.1 Monorepo | npm workspaces con `apps/api`, `apps/web`, `packages/contracts`, scripts raíz, lint/format/typecheck | Hecho |
-| 1.2 PostgreSQL y migraciones | Runner SQL transaccional, tabla `schema_migrations`, migración `0001_base.sql`, documentación local | Implementado; falta ejecución real contra PostgreSQL por credenciales |
+| 1.2 PostgreSQL y migraciones | Runner SQL transaccional, tabla `schema_migrations`, migración `0001_base.sql`, documentación local | Hecho: base `rrhh_sistema_dev` creada y migración aplicada el 21/12/2026 |
 | 1.3 Esqueleto Express y Angular | `GET /api/health`, manejo de errores, logging, Angular 21 + PrimeNG + proxy + cliente tipado | Hecho |
 
 ---
@@ -72,7 +72,12 @@ git switch -c etapa-1
 - Migración base `apps/api/migrations/0001_base.sql` (sin tablas de producto; el modelo de datos es Etapa 2).
 - `apps/api/src/database/seed.ts` como esqueleto bloqueado en producción; sin semillas en Etapa 1.
 - `apps/api/src/database/health.ts`: `checkDatabase()` ejecuta `SELECT 1` con `pg.Pool` y timeout de 2 s; devuelve `up`, `down` o `not_configured` sin exponer la cadena de conexión.
-- **No se pudo aplicar la migración real**: el servidor PostgreSQL pide contraseña y no se proporcionaron credenciales. El comando `npm run migrate -w api` falla de forma controlada con exit code 1 si falta `DATABASE_URL`.
+- **Migración real aplicada el 21/12/2026:** al actualizar el responsable la contraseña en `.env` (ignorado por Git), la conexión funcionó pero la base `rrhh_sistema_dev` aún no existía (`3D000`). Se creó la base conectando como administrador a `postgres` y luego se ejecutó `npm run migrate -w api`:
+  - aplicó `0001_base.sql` dentro de una transacción;
+  - registró la fila en `schema_migrations`;
+  - una segunda ejecución informó «Sin migraciones pendientes».
+- `GET /api/health` contra la base real devolvió `status: "ok"` y `database.status: "up"`.
+- Si falta `DATABASE_URL`, `npm run migrate -w api` falla de forma controlada con exit code 1.
 
 ### 2.6 Esqueleto Express (Fase 1.3)
 
@@ -165,24 +170,25 @@ git switch -c etapa-1
 | API en vivo con credenciales inválidas | `node dist/server.js` con `DATABASE_URL` inválida | `GET /api/health` → 200, `database.status: "down"` |
 | Dev en paralelo + proxy | `node scripts/dev.mjs` y `GET http://localhost:4200/api/health` | 200 a través del proxy de Angular; procesos detenidos al finalizar |
 | Migración sin `.env` | `npm run migrate -w api` sin `DATABASE_URL` | Falla controlada, exit code 1 |
+| Base de datos local | `DATABASE_URL` en `.env` apuntando a `rrhh_sistema_dev` | La base no existía (`3D000`); se creó con conexión administrativa a `postgres` |
+| Migración en vivo | `npm run migrate -w api` | Aplicada `0001_base.sql`; fila registrada en `schema_migrations` (`2026-12-22T03:57:59.725Z`) |
+| Idempotencia de migración | `npm run migrate -w api` (segunda vez) | «Sin migraciones pendientes», exit code 0 |
+| API en vivo con BD real | `node dist/server.js` con `.env` | `GET /api/health` → 200, `status: "ok"`, `database.status: "up"` |
 | Auditoría de producción | `npm audit --omit=dev` | 0 vulnerabilidades |
 
-**No verificado en vivo:** aplicación de `0001_base.sql` contra PostgreSQL local (falta contraseña). El health check sí se probó contra el servidor real con credenciales inválidas (`down`).
+**Verificación en vivo completada:** la base `rrhh_sistema_dev` existe en el PostgreSQL 17 local, `0001_base.sql` está aplicada y el health check confirma `status: "ok"` / `database.status: "up"`. El responsable autorizó el push de `main` y `etapa-1` (realizado); la actualización documental posterior se mantiene en `etapa-1`.
 
 ---
 
 ## 6. Pendientes y riesgos
 
-1. **Credenciales PostgreSQL:** no se dispone de la contraseña del usuario `postgres` (o de un rol de desarrollo). Para cerrar la verificación en vivo de la Fase 1.2:
-   - crear rol/base según `docs/operacion/base-de-datos-local.md`;
-   - copiar `.env.example` a `.env` con `DATABASE_URL` real;
-   - ejecutar `npm run migrate -w api` y confirmar `GET /api/health` con `status: "ok"` y `database.status: "up"`.
+1. **PostgreSQL local:** resuelto para desarrollo. La contraseña real vive solo en `.env` (ignorado por Git) y `.env.example` conserva el marcador de ejemplo. Si se cambiará de rol dedicado, seguir `docs/operacion/base-de-datos-local.md`.
 2. **ORM/query builder:** pendiente de decisión (lo definirá el responsable antes de la Fase 2.1). Provisionalmente solo se usa `pg` para health y migraciones.
 3. **Etapa 2 en adelante:** autenticación JWT, hash de contraseñas, validación de entrada, modelo de datos, roles/permisos y jerarquía no están implementados (fuera de alcance de Etapa 1).
 4. **Reglas de negocio pendientes de RRHH:** ver `docs/requisitos/pendientes-rrhh.md`; ninguna fue inventada ni activada.
 5. **Node 20 y Angular CLI:** npm muestra advertencias `EBADENGINE` en dependencias transitivas (`hookified`, `qified`, `hashery`, que piden Node ≥22). Todo funcionó con Node 20.20.2; se recomienda evaluar actualizar Node con autorización para eliminar la advertencia y habilitar Angular 22 en el futuro.
 6. **Vulnerabilidades de desarrollo:** `npm install` reportó 16 vulnerabilidades (15 moderadas, 1 alta) en dependencias de desarrollo; `npm audit --omit=dev` reporta 0 en producción. Revisar antes de un despliegue productivo.
-7. **Push pendiente:** el trabajo está confirmado localmente en la rama `etapa-1`; no se hizo push ni merge a `main` ni apertura de PR.
+7. **Push:** realizado con autorización explícita del responsable: `main` (`ee1095a`) y `etapa-1` (`b503f0b`) publicados en `origin`. No se hizo merge ni rebase; los ajustes documentales posteriores se confirman en `etapa-1`.
 8. **Semillas:** `seed.ts` es un esqueleto sin datos; los datos ficticios de jerarquía/funcionarios se agregarán en Etapa 2.
 
 ---
@@ -193,5 +199,5 @@ git switch -c etapa-1
 - No se crearon archivos Docker ni configuraciones de contenedores.
 - No se versionaron secretos; `.env` está ignorado y solo existe `.env.example`.
 - Las reglas pendientes de RRHH quedaron documentadas y sin implementar como norma definitiva.
-- No se hizo push, merge ni rebase.
+- No se hizo merge ni rebase ni se tocó `main` después del commit base. El push de `main` y `etapa-1` se realizó con autorización explícita del responsable.
 - **No se creó ningún pull request.**

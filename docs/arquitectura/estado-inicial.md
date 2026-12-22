@@ -43,7 +43,7 @@ configuración de entorno. No había funcionalidades implementadas ni deuda téc
 - **PrimeNG 21.1.x** es compatible con Angular 21.
 - npm mostró advertencias `EBADENGINE` en dependencias transitivas de herramientas de Angular CLI (`hookified`, `qified`, `hashery` piden Node >= 22). La instalación, compilación y pruebas funcionaron con Node 20.20.2; conviene evaluar actualizar Node en una etapa posterior con autorización.
 - El entorno es **local nativo**: sin `Dockerfile`, `docker-compose.yml` ni contenedores.
-- No se cuenta con credenciales de PostgreSQL, por lo que la migración real quedó pendiente de validación en vivo.
+- En la inspección inicial no se contaba con credenciales de PostgreSQL; posteriormente el responsable actualizó `.env` y la base local y la migración fueron verificadas en vivo (ver [`Etapa1.md`](../../Etapa1.md)).
 
 ## 5. Qué se hizo después de la inspección (Etapa 1)
 

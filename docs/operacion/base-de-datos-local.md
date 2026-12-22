@@ -16,7 +16,7 @@ CREATE ROLE rrhh_dev WITH LOGIN PASSWORD 'CAMBIAR_PASSWORD';
 CREATE DATABASE rrhh_sistema_dev OWNER rrhh_dev;
 ```
 
-> Estado actual: pendiente de ejecutar porque la sesión no dispone de la contraseña del usuario `postgres`.
+> **Estado actual (21/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17 local, se creó conectando como `postgres` a la base administrativa `postgres`, y la migración `0001_base.sql` quedó aplicada en `schema_migrations`. No fue necesario crear el rol `rrhh_dev` porque `.env` usa el usuario `postgres`; queda como recomendación para separar privilegios.
 
 ## 2. Configurar `.env`
 

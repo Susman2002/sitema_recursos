@@ -27,6 +27,6 @@ validación y permisos.
 ## Consecuencias
 
 - El health check soporta `database.status`: `up`, `down`, `not_configured`.
-- La migración real contra PostgreSQL local queda pendiente de credenciales; el runner está implementado y compilado.
+- La migración real contra PostgreSQL local fue aplicada y verificada el 21/12/2026 (`rrhh_sistema_dev`, `0001_base.sql` en `schema_migrations`, health `ok`/`up`).
 - Al elegir ORM en Fase 2.1, las migraciones SQL base y el health check con `pg` pueden mantenerse; el acceso a tablas de negocio usará una sola tecnología.
 - No existe aún autenticación ni endpoints de negocio; no hay superficie de datos expuesta.
