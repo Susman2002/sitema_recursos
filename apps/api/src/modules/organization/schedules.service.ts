@@ -441,6 +441,34 @@ async function loadSegments(db: Db, scheduleIds?: string[]): Promise<Map<string,
   return map;
 }
 
+/** Horario vigente del funcionario para una fecha determinada (o null si no tiene asignación). */
+export async function findEffectiveScheduleForEmployee(
+  db: Db,
+  employeeId: string,
+  date: string,
+): Promise<WorkSchedule | null> {
+  const row = await queryOne<ScheduleRow>(
+    db,
+    `SELECT ws.id, ws.code, ws.name, ws.schedule_type, ws.description, ws.break_minutes,
+            ws.class_minutes, ws.replacement_minutes, ws.mark_tolerance_minutes, ws.active,
+            ws.created_at, ws.updated_at
+     FROM employee_schedule_assignments esa
+     JOIN work_schedules ws ON ws.id = esa.schedule_id
+     WHERE esa.employee_id = $1
+       AND esa.valid_from <= $2::date
+       AND (esa.valid_to IS NULL OR esa.valid_to >= $2::date)
+       AND ws.active = true
+     ORDER BY esa.valid_from DESC, esa.created_at DESC
+     LIMIT 1`,
+    [employeeId, date],
+  );
+  if (!row) {
+    return null;
+  }
+  const segments = await loadSegments(db, [row.id]);
+  return mapSchedule(row, segments.get(row.id) ?? []);
+}
+
 export class SchedulesService {
   constructor(private readonly pool: Pool) {}
 

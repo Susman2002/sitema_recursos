@@ -1,0 +1,276 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Mis saldos y boletas</h2>
+      <p class="muted">
+        Resumen de saldo de vacaciones, topes por tipo de boleta y solicitudes activas. El backend
+        valida permisos, reglas y disponibilidad en cada operación.
+      </p>
+    </div>
+    <div class="actions">
+      <label class="field-inline" for="dashboard-year">Gestión</label>
+      <select
+        id="dashboard-year"
+        class="native-select"
+        [value]="year()"
+        (change)="changeYear($event)"
+      >
+        @for (option of yearOptions(); track option) {
+          <option [value]="option" [selected]="option === year()">{{ option }}</option>
+        }
+      </select>
+      <a class="action-link" routerLink="/solicitudes/lista">Mis solicitudes</a>
+      @if (canWrite()) {
+        <a class="action-link" routerLink="/solicitudes/nueva">Nueva boleta</a>
+      }
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (loading()) {
+    <p class="empty-state">Cargando saldos y boletas…</p>
+  }
+
+  @if (!employeeId() && !loading()) {
+    <p class="muted">
+      El usuario no tiene un funcionario vinculado. Puede revisar las solicitudes institucionales en
+      <a routerLink="/solicitudes/lista">Mis solicitudes</a>.
+    </p>
+  }
+
+  @if (balance(); as summary) {
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Saldo disponible</span>
+        <strong>{{ summary.availableDays }} día(s)</strong>
+        <span class="muted">Al {{ summary.asOfDate }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Días reconocidos</span>
+        <strong>{{ summary.recognizedDays }}</strong>
+        <span class="muted">Arrastre y gestión {{ summary.year }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Reservado</span>
+        <strong>{{ summary.reservedDays }}</strong>
+        <span class="muted">Solicitudes ELABORADO/APROBADO</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Consumido</span>
+        <strong>{{ summary.consumedDays }}</strong>
+        <span class="muted">Consolidado en RR. HH.</span>
+      </div>
+    </div>
+
+    <p class="muted">
+      Devengamiento futuro no disponible: {{ summary.futureAccrualDays }} día(s). El motor de
+      devengamiento está
+      <strong>{{ summary.accrualEngineEnabled ? 'activo' : 'desactivado' }}</strong>
+      (pendiente #2). Vacación a cuenta:
+      <strong>{{ summary.aCuentaUsedDays }} / {{ summary.aCuentaLimitDays }}</strong> días usados;
+      disponibles {{ summary.aCuentaAvailableDays }}. Obligaciones de reprogramación pendientes:
+      {{ summary.pendingReprogrammingObligations }}.
+    </p>
+    @if (summary.warnings.length > 0) {
+      <ul class="muted">
+        @for (warning of summary.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+  }
+
+  @if (usage(); as current) {
+    <h3 class="section-title">Consumo por tipo · gestión {{ current.year }} · mes {{ current.month }}</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Permiso con goce de haberes</span>
+        <strong>{{ current.permitUsedDays }} / {{ current.permitLimitDays }} días</strong>
+        <span class="muted">Disponible: {{ current.permitAvailableDays }} día(s)</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Dos horas administrativas</span>
+        <strong>{{ current.twoHoursUsedMinutes }} / {{ current.twoHoursLimitMinutes }} min</strong>
+        <span class="muted">Disponible en el mes: {{ current.twoHoursAvailableMinutes }} min</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Vacación a cuenta</span>
+        <strong>{{ current.aCuentaUsedDays }} / {{ current.aCuentaLimitDays }} días</strong>
+        <span class="muted">Disponible: {{ current.aCuentaAvailableDays }} día(s)</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Vacación programada</span>
+        <strong>Saldo general</strong>
+        <span class="muted">Comparte saldo con la vacación a cuenta</span>
+      </div>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Nueva boleta por tipo</h3>
+      <p class="muted">
+        Una boleta en estado ELABORADO o APROBADO bloquea nuevas boletas del mismo tipo hasta su
+        resolución terminal (RECHAZADO, RECHAZADO_RRHH o CONSOLIDADO).
+      </p>
+    </div>
+  </div>
+  <div class="summary-grid">
+    @for (type of typeOptions; track type) {
+      <div class="summary-card">
+        <span class="summary-card__label">{{ typeLabels[type] }}</span>
+        @if (blockFor(type); as block) {
+          <p-tag
+            value="Bloqueada por boleta activa ({{ statusLabels[block.status] }})"
+            severity="warn"
+          />
+          <span class="muted">Solicitud activa: {{ block.requestId }}</span>
+          <a class="action-link" [routerLink]="['/solicitudes', block.requestId]">Ver boleta activa</a>
+        } @else if (canWrite()) {
+          <span class="muted">Sin boleta activa de este tipo.</span>
+          <a class="action-link" [routerLink]="['/solicitudes/nueva']" [queryParams]="{ type }">Solicitar</a>
+        } @else {
+          <span class="muted">Sin boleta activa de este tipo.</span>
+        }
+      </div>
+    }
+  </div>
+</p-card>
+
+<p-card>
+  <h3>Reglas informativas de la etapa</h3>
+  @if (rules(); as currentRules) {
+    <ul class="muted">
+      <li>
+        Tolerancia de marcado: <strong>{{ currentRules.markToleranceMinutes }} minutos</strong>
+        (regla informativa; aplicación exacta por tipo y marcado pendiente #7). El sistema no
+        controla asistencia real.
+      </li>
+      <li>
+        Permiso con goce de haberes: máximo {{ currentRules.permitAnnualLimitDays }} días por gestión
+        anual; requiere documento de respaldo digitalizado al enviar.
+      </li>
+      <li>
+        Dos horas administrativas: bloques de
+        {{ currentRules.twoHoursAllowedMinutes.join(', ') }} minutos; máximo
+        {{ currentRules.twoHoursMonthlyLimitMinutes }} minutos por mes. Anticipación normal mínima:
+        {{ currentRules.twoHoursMinimumAnticipationHours }} horas; con menos anticipación corresponde
+        modalidad EMERGENCIA con justificación obligatoria.
+      </li>
+      <li>
+        Vacación a cuenta: máximo {{ currentRules.aCuentaAnnualLimitDays }} días por gestión y
+        anticipación mínima de {{ currentRules.aCuentaMinimumAnticipationHours }} horas. Consume
+        saldo disponible (nunca futuro) y exige justificación.
+      </li>
+      <li>
+        Vacación programada: rango o fracción según días laborables efectivos; requiere justificación
+        y saldo disponible. La planificación para la gestión siguiente se rige por el proceso
+        institucional.
+      </li>
+      <li>
+        Medio día en horario {{ currentRules.halfDayPendingScheduleTypes.join(', ') }}: bloqueado
+        hasta confirmación de RR. HH. (pendiente #6).
+      </li>
+      <li>Política de feriado dentro de vacaciones: {{ policyLabel(currentRules.holidayInVacationRangePolicy) }}.</li>
+      <li>Adjuntos permitidos: PDF, PNG o JPEG de hasta {{ currentRules.attachmentMaxBytes / 1024 }} KB.</li>
+    </ul>
+    <details>
+      <summary class="muted">Notas configurables de reglas</summary>
+      <ul class="muted">
+        @for (note of currentRules.notes; track note) {
+          <li>{{ note }}</li>
+        }
+      </ul>
+    </details>
+  } @else if (!loading()) {
+    <p class="empty-state">No se pudieron cargar las reglas informativas.</p>
+  }
+
+  @if (activeBlocks().length > 0) {
+    <h3 class="section-title">Boletas activas del funcionario</h3>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Tipo</th>
+            <th>Estado</th>
+            <th>Fechas</th>
+            <th>Cantidad</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (block of activeBlocks(); track block.requestId) {
+            <tr>
+              <td>{{ typeLabels[block.vacationType] }}</td>
+              <td>
+                <p-tag [value]="statusLabels[block.status]" [severity]="statusSeverity[block.status]" />
+              </td>
+              <td>{{ block.startDate ?? '—' }}{{ block.endDate && block.endDate !== block.startDate ? ' a ' + block.endDate : '' }}</td>
+              <td>
+                @if (block.minutes !== null) {
+                  {{ block.minutes }} minutos
+                } @else if (block.days !== null) {
+                  {{ block.days }} día(s)
+                } @else {
+                  —
+                }
+              </td>
+              <td><a class="action-link" [routerLink]="['/solicitudes', block.requestId]">Ver detalle</a></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h3>Últimas solicitudes de la gestión {{ year() }}</h3>
+      <p class="muted">Acceda al historial completo en Mis solicitudes.</p>
+    </div>
+    <a class="action-link" routerLink="/solicitudes/lista">Ver todas</a>
+  </div>
+  @if (recentRequests().length === 0) {
+    <p class="empty-state">No hay solicitudes registradas para la gestión seleccionada.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Tipo</th>
+            <th>Fechas</th>
+            <th>Cantidad</th>
+            <th>Estado</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (request of recentRequests(); track request.id) {
+            <tr>
+              <td>{{ typeLabels[request.vacationType] }}</td>
+              <td>{{ requestDatesLabel(request) }}</td>
+              <td>{{ requestQuantityLabel(request) }}</td>
+              <td>
+                <p-tag [value]="statusLabels[request.status]" [severity]="statusSeverity[request.status]" />
+              </td>
+              <td>
+                @if (request.status === 'BORRADOR') {
+                  <a class="action-link" [routerLink]="['/solicitudes', request.id, 'editar']">Editar borrador</a>
+                } @else {
+                  <a class="action-link" [routerLink]="['/solicitudes', request.id]">Ver detalle</a>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>

@@ -249,8 +249,9 @@ Restricciones de base de datos:
 
 ## 4. Reglas pendientes de RR. HH. en esta API
 
-- **#1 Feriado en rango de vacaciones:** las solicitudes de Etapa 4 aún no registran fechas ni
-  rango (se incorporan en Etapa 5); el parámetro `holiday_in_vacation_range_policy` sigue `NULL`.
+- **#1 Feriado en rango de vacaciones:** desde la Etapa 5 las boletas registran fechas y rango; con
+  `holiday_in_vacation_range_policy` en `NULL` el envío de vacaciones con feriados hábiles se
+  bloquea (`HOLIDAY_POLICY_UNDEFINED`). El parámetro sigue `NULL`.
 - **#2 Devengamiento:** `accrual_engine_enabled = false`; no existe endpoint que genere
   `DEVENGAMIENTO`. El cálculo solo considera filas `DEVENGAMIENTO` ya registradas cuya fecha
   efectiva no sea futura. Las tasas siguen `PENDING_RRHH`.

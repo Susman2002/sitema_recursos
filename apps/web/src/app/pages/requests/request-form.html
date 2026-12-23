@@ -1,0 +1,426 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>{{ editing() ? 'Editar borrador' : 'Nueva boleta' }}</h2>
+      <p class="muted">
+        Complete los datos según el tipo de boleta. El servidor valida calendario, horario,
+        anticipación, límites, saldo y boletas activas del mismo tipo. Al enviar, la boleta pasa a
+        ELABORADO y se bloquea su edición.
+      </p>
+    </div>
+    <div class="actions">
+      <a class="action-link" routerLink="/solicitudes">Saldos y reglas</a>
+      <a class="action-link" routerLink="/solicitudes/lista">Mis solicitudes</a>
+    </div>
+  </div>
+
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (loading()) {
+    <p class="empty-state">Cargando borrador…</p>
+  }
+
+  @if (!loading() && !error()) {
+    @if (blockingForCurrentType(); as block) {
+      <div class="notice" role="status">
+        <strong>Boleta activa del mismo tipo:</strong>
+        {{ typeLabels[block.vacationType] }} en estado {{ statusLabels[block.status] }}
+        @if (block.startDate) {
+          — {{ block.startDate }}{{ block.endDate && block.endDate !== block.startDate ? ' a ' + block.endDate : '' }}
+        }
+        — <a class="action-link" [routerLink]="['/solicitudes', block.requestId]">Ver boleta activa</a>.
+        No se podrá enviar otra boleta del mismo tipo hasta su resolución terminal.
+      </div>
+    }
+
+    <form class="form-grid" [formGroup]="form" (ngSubmit)="runPreview()">
+      <div class="form-row">
+        <div class="field">
+          <label for="request-type">Tipo de boleta</label>
+          <select id="request-type" formControlName="vacationType" [disabled]="editing()">
+            @for (type of typeOptions; track type) {
+              <option [ngValue]="type">{{ typeLabels[type] }}</option>
+            }
+          </select>
+        </div>
+      </div>
+
+      <p class="muted">{{ typeHelp() }}</p>
+
+      @if (legacyMode()) {
+        <div class="notice">
+          Este borrador proviene del registro histórico por días (Etapa 4) y no tiene fechas. Puede
+          mantener la cantidad de días y la justificación; para usar calendario y rangos cree una
+          nueva boleta.
+        </div>
+        <div class="form-row">
+          <div class="field">
+            <label for="request-days">Cantidad de días</label>
+            <input
+              pInputText
+              id="request-days"
+              type="number"
+              min="0.5"
+              step="0.5"
+              formControlName="days"
+            />
+          </div>
+        </div>
+        <div class="field">
+          <label for="request-justification">Justificación (obligatoria)</label>
+          <textarea
+            id="request-justification"
+            rows="4"
+            maxlength="1000"
+            formControlName="justification"
+          ></textarea>
+        </div>
+      } @else {
+        <div class="form-row">
+          <div class="field">
+            <label for="request-start">
+              {{ isTwoHours() || isPermiso() ? 'Fecha de la boleta' : 'Fecha inicial' }}
+            </label>
+            <input pInputText id="request-start" type="date" formControlName="startDate" />
+          </div>
+          @if (isVacation() && portion() === 'DIA_COMPLETO') {
+            <div class="field">
+              <label for="request-end">Fecha final</label>
+              <input pInputText id="request-end" type="date" formControlName="endDate" />
+            </div>
+          }
+          @if (isPermiso() || isVacation()) {
+            <div class="field">
+              <label for="request-portion">Porción del día</label>
+              <select id="request-portion" formControlName="portion">
+                @for (option of portionOptions; track option) {
+                  <option [ngValue]="option">{{ portionLabels[option] }}</option>
+                }
+              </select>
+            </div>
+          }
+        </div>
+
+        @if (isVacation() && portion() === 'MEDIO_DIA') {
+          <p class="muted">
+            El medio día de vacaciones se registra en una sola fecha. El cálculo del medio día queda
+            bloqueado para horarios estudiantiles/docencia hasta confirmación de RR. HH. (pendiente
+            #6).
+          </p>
+        }
+
+        @if (isTwoHours()) {
+          <div class="form-row">
+            <div class="field">
+              <label for="request-minutes">Bloque de minutos</label>
+              <select id="request-minutes" formControlName="minutes">
+                @for (option of minuteOptions; track option) {
+                  <option [ngValue]="option">{{ option }} minutos</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label for="request-moment">Momento de la jornada</label>
+              <select id="request-moment" formControlName="dayMoment">
+                @for (moment of momentOptions; track moment) {
+                  <option [ngValue]="moment">{{ momentLabels[moment] }}</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label for="request-first-mark">Primer marcado</label>
+              <input pInputText id="request-first-mark" type="time" formControlName="firstMarkTime" />
+            </div>
+            @if (dayMoment() === 'MEDIO_JORNADA') {
+              <div class="field">
+                <label for="request-second-mark">Segundo marcado (retorno/entrada)</label>
+                <input
+                  pInputText
+                  id="request-second-mark"
+                  type="time"
+                  formControlName="secondMarkTime"
+                />
+              </div>
+            }
+          </div>
+          <p class="muted">
+            {{ modalityHint() }} Los marcados son informativos para la boleta; el sistema no controla
+            asistencia real ni calcula marcaciones. Tolerancia informativa:
+            {{ rules()?.markToleranceMinutes ?? 5 }} minutos (pendiente #7).
+          </p>
+        }
+
+        <div class="field">
+          <label for="request-justification">
+            Justificación
+            @if (isVacation() || isTwoHours()) {
+              <span class="muted">
+                {{ isVacation() ? '(obligatoria)' : '(obligatoria en modalidad EMERGENCIA)' }}
+              </span>
+            } @else {
+              <span class="muted">(opcional)</span>
+            }
+          </label>
+          <textarea
+            id="request-justification"
+            rows="4"
+            maxlength="1000"
+            formControlName="justification"
+            placeholder="Detalle el motivo de la boleta (mínimo 3 caracteres cuando es obligatorio)."
+          ></textarea>
+        </div>
+      }
+
+      @if (formError(); as message) {
+        <p class="error" role="alert">{{ message }}</p>
+      }
+
+      <div class="actions">
+        <p-button
+          label="Guardar borrador"
+          icon="pi pi-save"
+          severity="secondary"
+          [loading]="saving()"
+          (onClick)="saveDraft()"
+        />
+        <p-button
+          label="Previsualizar"
+          icon="pi pi-search"
+          severity="secondary"
+          [loading]="previewing()"
+          (onClick)="runPreview()"
+        />
+        <p-button
+          label="Enviar boleta"
+          icon="pi pi-send"
+          [loading]="previewing() || submitting()"
+          (onClick)="openSend()"
+        />
+        <a class="action-link" [routerLink]="goBack()">Cancelar</a>
+      </div>
+    </form>
+
+    @if (preview(); as currentPreview) {
+      <div class="preview-box">
+        <div class="toolbar">
+          <h3>Resumen previo</h3>
+          <p-tag
+            [value]="currentPreview.valid ? 'Válida para enviar' : 'Con observaciones'"
+            [severity]="currentPreview.valid ? 'success' : 'danger'"
+          />
+        </div>
+        <ul class="muted">
+          <li>Tipo: {{ typeLabels[currentPreview.vacationType] }}.</li>
+          <li>
+            Fechas:
+            {{ currentPreview.startDate ?? 'sin fechas (registro histórico)' }}
+            @if (currentPreview.endDate && currentPreview.endDate !== currentPreview.startDate) {
+              a {{ currentPreview.endDate }}
+            }.
+          </li>
+          @if (currentPreview.portion) {
+            <li>Porción: {{ portionLabels[currentPreview.portion] }}.</li>
+          }
+          @if (currentPreview.computedDays !== null) {
+            <li>Días calculados: <strong>{{ currentPreview.computedDays }}</strong>.</li>
+          }
+          @if (currentPreview.minutes !== null) {
+            <li>Minutos solicitados: <strong>{{ currentPreview.minutes }}</strong>.</li>
+          }
+          @if (currentPreview.dayMoment) {
+            <li>Momento: {{ momentLabels[currentPreview.dayMoment] }}.</li>
+          }
+          @if (currentPreview.firstMarkTime) {
+            <li>
+              Marcados: {{ currentPreview.firstMarkTime }}
+              @if (currentPreview.secondMarkTime) {
+                y {{ currentPreview.secondMarkTime }}
+              }
+              .
+            </li>
+          }
+          @if (currentPreview.modality) {
+            <li>Modalidad: <strong>{{ currentPreview.modality }}</strong>.</li>
+          }
+          <li>
+            Justificación obligatoria:
+            {{ currentPreview.justificationRequired ? 'sí' : 'no' }}. Documento de respaldo
+            obligatorio: {{ currentPreview.attachmentRequired ? 'sí' : 'no' }}.
+          </li>
+          <li>
+            Política de feriado dentro de vacaciones:
+            {{ currentPreview.holidayPolicy ?? 'sin definir (pendiente #1)' }}; aplicación:
+            {{ currentPreview.holidayPolicyApplied ?? 'no aplica' }}.
+          </li>
+        </ul>
+        @if (currentPreview.holidaysInRange.length > 0) {
+          <p class="muted">
+            Feriados en el rango:
+            @for (holiday of currentPreview.holidaysInRange; track holiday.date) {
+              <span>{{ holiday.date }} ({{ holiday.name }}) </span>
+            }
+          </p>
+        }
+        @if (currentPreview.blockingActiveRequest; as block) {
+          <div class="notice">
+            Ya existe una boleta activa del mismo tipo ({{ statusLabels[block.status] }}). No se
+            podrá enviar hasta su resolución terminal.
+          </div>
+        }
+        @if (currentPreview.warnings.length > 0) {
+          <ul class="muted">
+            @for (warning of currentPreview.warnings; track warning) {
+              <li>{{ warning }}</li>
+            }
+          </ul>
+        }
+        @if (currentPreview.errors.length > 0) {
+          <ul class="error">
+            @for (item of currentPreview.errors; track item.code + item.message) {
+              <li>{{ item.message }}</li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  }
+</p-card>
+
+@if (editing() && !error()) {
+  <p-card>
+    <div class="toolbar">
+      <div>
+        <h3>Documento de respaldo digitalizado</h3>
+        <p class="muted">
+          Solo se admiten PDF, PNG o JPEG de hasta {{ maxAttachmentBytes / 1024 }} KB. El archivo se
+          guarda con validación de firma binaria y SHA-256; el permiso con goce de haberes exige al
+          menos uno antes de enviarse. Solo se puede adjuntar o quitar mientras la boleta está en
+          BORRADOR.
+        </p>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="field">
+        <label for="request-file">Seleccionar archivo</label>
+        <input
+          id="request-file"
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+          (change)="onFileSelected($event)"
+        />
+      </div>
+      <div class="field">
+        <label>&nbsp;</label>
+        <p-button
+          label="Adjuntar documento"
+          icon="pi pi-paperclip"
+          [loading]="uploading()"
+          [disabled]="!selectedFile()"
+          (onClick)="uploadSelected()"
+        />
+      </div>
+    </div>
+    @if (selectedFile(); as file) {
+      <p class="muted">
+        Archivo seleccionado: {{ file.name }} ({{ formatFileSize(file.size) }}).
+      </p>
+    }
+    @if (attachmentError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    @if (needsAttachment() && !hasAttachment()) {
+      <p class="notice">
+        Este permiso aún no tiene documento de respaldo. Adjunte al menos uno para poder enviarlo.
+      </p>
+    }
+    @if (attachments().length === 0) {
+      <p class="empty-state">No hay documentos adjuntos en este borrador.</p>
+    } @else {
+      <ul class="file-list">
+        @for (attachment of attachments(); track attachment.id) {
+          <li>
+            <strong>{{ attachment.fileName }}</strong>
+            <span class="muted">{{ formatFileSize(attachment.sizeBytes) }}</span>
+            <button type="button" class="link-button" (click)="downloadAttachment(attachment)">
+              Descargar
+            </button>
+            <button
+              type="button"
+              class="link-button danger"
+              [disabled]="deletingAttachmentId() === attachment.id"
+              (click)="deleteAttachment(attachment)"
+            >
+              {{ deletingAttachmentId() === attachment.id ? 'Eliminando…' : 'Quitar' }}
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </p-card>
+}
+
+<p-dialog
+  header="Confirmar envío de boleta"
+  [visible]="confirmVisible()"
+  (visibleChange)="confirmVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '560px' }"
+>
+  @if (preview(); as currentPreview) {
+    <p>
+      ¿Confirma enviar esta boleta de
+      <strong>{{ typeLabels[currentPreview.vacationType] }}</strong>?
+    </p>
+    <ul class="muted">
+      <li>
+        Fechas: {{ currentPreview.startDate ?? 'sin fechas' }}
+        @if (currentPreview.endDate && currentPreview.endDate !== currentPreview.startDate) {
+          a {{ currentPreview.endDate }}
+        }.
+      </li>
+      @if (currentPreview.computedDays !== null) {
+        <li>Días: {{ currentPreview.computedDays }}.</li>
+      }
+      @if (currentPreview.minutes !== null) {
+        <li>Minutos: {{ currentPreview.minutes }}.</li>
+      }
+      @if (currentPreview.modality) {
+        <li>Modalidad: {{ currentPreview.modality }}.</li>
+      }
+    </ul>
+    <p class="muted">
+      Al confirmar, la boleta pasa a ELABORADO. Se bloquean la edición y la eliminación por el
+      funcionario; si consume vacaciones se reserva saldo y se bloquea una nueva boleta del mismo
+      tipo hasta su resolución terminal.
+    </p>
+    @if (currentPreview.warnings.length > 0) {
+      <ul class="muted">
+        @for (warning of currentPreview.warnings; track warning) {
+          <li>{{ warning }}</li>
+        }
+      </ul>
+    }
+  }
+  @if (submitError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  <div class="actions">
+    <p-button
+      label="Confirmar envío"
+      icon="pi pi-send"
+      [loading]="submitting()"
+      (onClick)="confirmSubmit()"
+    />
+    <p-button
+      label="Cancelar"
+      severity="secondary"
+      [text]="true"
+      (onClick)="confirmVisible.set(false)"
+    />
+  </div>
+</p-dialog>

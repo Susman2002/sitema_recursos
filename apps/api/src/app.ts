@@ -69,7 +69,10 @@ export function createApp(deps: AppDependencies): Express {
     app.use('/api/calendar', createCalendarRouter(pool, authenticate));
     app.use('/api/initial-balances', createInitialBalancesRouter(pool, authenticate));
     app.use('/api/vacation-balances', createVacationBalancesRouter(pool, authenticate));
-    app.use('/api/vacation-requests', createVacationRequestsRouter(pool, authenticate));
+    app.use(
+      '/api/vacation-requests',
+      createVacationRequestsRouter(pool, authenticate, deps.now),
+    );
     app.use('/api/audit-logs', createAuditRouter(pool, authenticate));
   } else {
     const prefixes = [

@@ -1,4 +1,4 @@
-# API — Auditoría (Etapa 3)
+# API — Auditoría (Etapas 3–5)
 
 **Base:** `/api/audit-logs`
 **Autenticación:** Bearer obligatorio.
@@ -55,14 +55,17 @@
 | `calendar.settings.update` | `system_parameter` | Política de feriado en rangos de vacaciones (`EXCLUIR`/`BLOQUEAR`/`null`) |
 | `initial_balance.commit` | `initial_balance_import` | Confirmación atómica de importación de saldos iniciales (año, formato, filas, totales, `hasAuthorization`, `sourceReference`) |
 | `vacation_balance.adjustment.create` | `vacation_balance_adjustment` | Ajuste auditado de saldo (funcionario, gestión, días, fecha efectiva; motivo y referencia en el registro del ajuste) |
-| `vacation_request.create` | `vacation_request` | Alta de solicitud en borrador (funcionario, gestión, tipo, días) |
+| `vacation_request.create` | `vacation_request` | Alta de boleta en borrador (funcionario, gestión, tipo, fechas, días o minutos) |
 | `vacation_request.update` | `vacation_request` | Edición de borrador (campos modificados) |
 | `vacation_request.delete` | `vacation_request` | Eliminación de borrador |
-| `vacation_request.submit` | `vacation_request` | Envío a `ELABORADO` con reserva de saldo (incluye `reservationId`) |
+| `vacation_request.submit` | `vacation_request` | Envío a `ELABORADO` (tipo, fechas, días, minutos, modalidad y `reservationId` solo para vacaciones) |
 | `vacation_request.approve` | `vacation_request` | Aprobación del inmediato superior |
-| `vacation_request.reject` | `vacation_request` | Rechazo del inmediato superior con liberación de reserva |
-| `vacation_request.consolidate` | `vacation_request` | Consolidación RR. HH. con consumo definitivo |
-| `vacation_request.reject_rrhh` | `vacation_request` | Rechazo RR. HH. con motivo obligatorio y liberación de reserva |
+| `vacation_request.reject` | `vacation_request` | Rechazo del inmediato superior (libera reserva solo en vacaciones) |
+| `vacation_request.consolidate` | `vacation_request` | Consolidación RR. HH. (consumo definitivo solo en vacaciones) |
+| `vacation_request.reject_rrhh` | `vacation_request` | Rechazo RR. HH. con motivo obligatorio (libera reserva solo en vacaciones) |
+| `vacation_request.attachment.upload` | `vacation_request` | Carga de documento de respaldo (nombre, MIME, tamaño y `sha256`; nunca el contenido) |
+| `vacation_request.attachment.download` | `vacation_request` | Descarga autorizada de un adjunto (metadatos; nunca el contenido) |
+| `vacation_request.attachment.delete` | `vacation_request` | Eliminación de un adjunto de un borrador |
 | `vacation_year.close` | `vacation_year_closure` | Cierre anual y arrastre entre gestiones (`fromYear`, `toYear`, `employeeCount`, `totalCarriedDays`) |
 
 - `detail` contiene solo metadatos (campos modificados, roles, motivo, banderas como `sessionsRevoked`). **Nunca** incluye contraseñas, hashes, tokens, secretos ni identificadores sensibles completos.

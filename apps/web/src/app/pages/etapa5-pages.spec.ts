@@ -1,0 +1,583 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import type { Type } from '@angular/core';
+import { signal } from '@angular/core';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import {
+  ActivatedRoute,
+  convertToParamMap,
+  provideRouter,
+  Router,
+  type ParamMap,
+} from '@angular/router';
+import type {
+  AuthUser,
+  PermissionCode,
+  VacationBalanceSummary,
+  VacationRequest,
+  VacationRequestActiveBlock,
+  VacationRequestAttachment,
+  VacationRequestPreview,
+  VacationRequestRules,
+  VacationRequestUsage,
+} from '@rrhh/contracts';
+import { vi } from 'vitest';
+import { AuthService } from '../core/auth.service';
+import { RequestDashboardPage } from './requests/request-dashboard';
+import { RequestDetailPage } from './requests/request-detail';
+import { RequestFormPage } from './requests/request-form';
+import { RequestListPage } from './requests/request-list';
+
+const OWN_EMPLOYEE_ID = 'emp-own-0001';
+const REQUEST_ID = 'req-0001';
+const YEAR = new Date().getFullYear();
+
+function authUser(employeeId: string | null, permissions: PermissionCode[]): AuthUser {
+  return {
+    id: 'user-1',
+    email: 'usuario@agemed.test',
+    firstName: 'Usuario',
+    lastName: 'Pruebas',
+    roles: ['FUNCIONARIO'],
+    permissions,
+    employeeId,
+  };
+}
+
+function authWith(user: AuthUser): Partial<AuthService> {
+  return {
+    user: signal(user),
+    hasPermission: (permission: PermissionCode) => user.permissions.includes(permission),
+  };
+}
+
+function routeStub(options: { id?: string; type?: string }): Partial<ActivatedRoute> {
+  const paramMap: ParamMap = convertToParamMap(options.id ? { id: options.id } : {});
+  const queryParamMap: ParamMap = convertToParamMap(options.type ? { type: options.type } : {});
+  return {
+    snapshot: { paramMap, queryParamMap } as ActivatedRoute['snapshot'],
+  };
+}
+
+async function setup<T>(
+  component: Type<T>,
+  user: AuthUser,
+  route: Partial<ActivatedRoute> = routeStub({}),
+): Promise<{ fixture: ComponentFixture<T>; httpMock: HttpTestingController }> {
+  await TestBed.configureTestingModule({
+    imports: [component],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      { provide: AuthService, useValue: authWith(user) },
+      { provide: ActivatedRoute, useValue: route },
+    ],
+  }).compileComponents();
+  const httpMock = TestBed.inject(HttpTestingController);
+  const fixture = TestBed.createComponent(component);
+  fixture.detectChanges();
+  return { fixture, httpMock };
+}
+
+function text(fixture: ComponentFixture<unknown>): string {
+  return (fixture.nativeElement as HTMLElement).textContent ?? '';
+}
+
+function rulesFixture(overrides: Partial<VacationRequestRules> = {}): VacationRequestRules {
+  return {
+    permitAnnualLimitDays: '2',
+    twoHoursMonthlyLimitMinutes: 120,
+    twoHoursAllowedMinutes: [30, 60, 90, 120],
+    twoHoursMinimumAnticipationHours: 24,
+    aCuentaAnnualLimitDays: '5',
+    aCuentaMinimumAnticipationHours: 24,
+    markToleranceMinutes: 5,
+    attachmentMaxBytes: 2_097_152,
+    attachmentMimeTypes: ['application/pdf', 'image/png', 'image/jpeg'],
+    halfDayPendingScheduleTypes: ['ESTUDIANTIL_DOCENCIA'],
+    holidayInVacationRangePolicy: null,
+    notes: [
+      'Política de feriados en rangos de vacaciones pendiente #1: mientras no se defina, se bloquean.',
+    ],
+    ...overrides,
+  };
+}
+
+function balanceFixture(): VacationBalanceSummary {
+  return {
+    employeeId: OWN_EMPLOYEE_ID,
+    institutionalId: 'SIS-002',
+    employeeName: 'Funcionaria de Pruebas',
+    year: YEAR,
+    asOfDate: `${YEAR}-01-15`,
+    recognizedDays: '22.5',
+    reservedDays: '0',
+    consumedDays: '2',
+    availableDays: '20.5',
+    futureAccrualDays: '0',
+    accrualEngineEnabled: false,
+    aCuentaUsedDays: '0',
+    aCuentaLimitDays: '5',
+    aCuentaAvailableDays: '5',
+    pendingReprogrammingObligations: 0,
+    ledgerMovementCount: 1,
+    warnings: [],
+  };
+}
+
+function usageFixture(): VacationRequestUsage {
+  return {
+    employeeId: OWN_EMPLOYEE_ID,
+    institutionalId: 'SIS-002',
+    employeeName: 'Funcionaria de Pruebas',
+    year: YEAR,
+    month: `${YEAR}-01`,
+    permitUsedDays: '1',
+    permitLimitDays: '2',
+    permitAvailableDays: '1',
+    aCuentaUsedDays: '0',
+    aCuentaLimitDays: '5',
+    aCuentaAvailableDays: '5',
+    twoHoursUsedMinutes: 60,
+    twoHoursLimitMinutes: 120,
+    twoHoursAvailableMinutes: 60,
+    statusCounts: {
+      BORRADOR: 0,
+      ELABORADO: 1,
+      APROBADO: 0,
+      RECHAZADO: 0,
+      CONSOLIDADO: 0,
+      RECHAZADO_RRHH: 0,
+    },
+    activeRequests: [],
+  };
+}
+
+function attachmentFixture(): VacationRequestAttachment {
+  return {
+    id: 'att-0001',
+    requestId: REQUEST_ID,
+    fileName: 'respaldo.pdf',
+    mimeType: 'application/pdf',
+    sizeBytes: 128,
+    sha256: 'a'.repeat(64),
+    createdAt: `${YEAR}-01-10T10:00:00.000Z`,
+    createdBy: 'user-1',
+  };
+}
+
+function requestFixture(overrides: Partial<VacationRequest> = {}): VacationRequest {
+  return {
+    id: REQUEST_ID,
+    employeeId: OWN_EMPLOYEE_ID,
+    institutionalId: 'SIS-002',
+    employeeName: 'Funcionaria de Pruebas',
+    vacationType: 'PERMISO_CON_GOCE',
+    year: YEAR,
+    days: '1',
+    justification: 'Trámite personal',
+    startDate: `${YEAR}-01-12`,
+    endDate: `${YEAR}-01-12`,
+    portion: 'DIA_COMPLETO',
+    minutes: null,
+    dayMoment: null,
+    firstMarkTime: null,
+    secondMarkTime: null,
+    modality: null,
+    ruleSnapshot: { mode: 'SINGLE_DAY', markToleranceMinutes: 5 },
+    status: 'BORRADOR',
+    createdAt: `${YEAR}-01-10T10:00:00.000Z`,
+    createdBy: 'user-1',
+    updatedAt: `${YEAR}-01-10T10:00:00.000Z`,
+    submittedAt: null,
+    supervisorDecisionAt: null,
+    supervisorDecisionBy: null,
+    supervisorDecisionByName: null,
+    supervisorDecisionReason: null,
+    rrhhDecisionAt: null,
+    rrhhDecisionBy: null,
+    rrhhDecisionByName: null,
+    rrhhDecisionReason: null,
+    reservation: null,
+    reprogrammingObligation: null,
+    attachments: [],
+    ...overrides,
+  };
+}
+
+function blockFixture(): VacationRequestActiveBlock {
+  return {
+    requestId: 'req-active-9',
+    vacationType: 'PERMISO_CON_GOCE',
+    status: 'ELABORADO',
+    days: '1',
+    startDate: `${YEAR}-01-12`,
+    endDate: `${YEAR}-01-12`,
+    minutes: null,
+    submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+  };
+}
+
+function previewFixture(overrides: Partial<VacationRequestPreview> = {}): VacationRequestPreview {
+  return {
+    vacationType: 'PERMISO_CON_GOCE',
+    year: YEAR,
+    startDate: `${YEAR}-01-12`,
+    endDate: `${YEAR}-01-12`,
+    portion: 'DIA_COMPLETO',
+    computedDays: '1',
+    minutes: null,
+    dayMoment: null,
+    firstMarkTime: null,
+    secondMarkTime: null,
+    modality: null,
+    justificationRequired: false,
+    attachmentRequired: true,
+    markToleranceMinutes: 5,
+    holidayPolicy: null,
+    holidayPolicyApplied: 'NOT_APPLICABLE',
+    holidaysInRange: [],
+    blockingActiveRequest: null,
+    warnings: [],
+    valid: true,
+    errors: [],
+    ...overrides,
+  };
+}
+
+describe('Páginas de Etapa 5', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('Dashboard muestra saldo, uso, boleta activa y política pendiente', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(RequestDashboardPage, user);
+    try {
+      httpMock
+        .expectOne('/api/vacation-requests/rules')
+        .flush(rulesFixture());
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush(balanceFixture());
+      httpMock
+        .expectOne(
+          `/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`,
+        )
+        .flush(usageFixture());
+      httpMock
+        .expectOne(
+          `/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`,
+        )
+        .flush([blockFixture()]);
+      httpMock
+        .expectOne(`/api/vacation-requests?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .flush([requestFixture({ status: 'ELABORADO' })]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const content = text(fixture);
+      expect(content).toContain('Mis saldos y boletas');
+      expect(content).toContain('Saldo disponible');
+      expect(content).toContain('22.5');
+      expect(content).toContain('20.5');
+      expect(content).toContain('Permiso con goce de haberes');
+      expect(content).toContain('Boletas activas');
+      expect(content).toContain('Sin definir');
+      expect(content).toContain('Tolerancia de marcado: 5 minutos');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Lista separa borradores, enviadas e historial y avisa la boleta bloqueante', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(RequestListPage, user);
+    try {
+      httpMock.expectOne('/api/vacation-requests').flush([
+        requestFixture(),
+        requestFixture({
+          id: 'req-0002',
+          status: 'ELABORADO',
+          submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+        }),
+        requestFixture({
+          id: 'req-0003',
+          status: 'CONSOLIDADO',
+          days: '2',
+          startDate: `${YEAR}-02-02`,
+          endDate: `${YEAR}-02-03`,
+          vacationType: 'VACACION_PROGRAMADA',
+        }),
+      ]);
+      httpMock
+        .expectOne(
+          `/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`,
+        )
+        .flush([blockFixture()]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      let content = text(fixture);
+      expect(content).toContain('Mis solicitudes y bandejas');
+      expect(content).toContain('Borradores');
+      expect(content).toContain('Enviadas');
+      expect(content).toContain('Historial');
+      expect(content).not.toContain('Por aprobar');
+      expect(content).not.toContain('Revisión RR. HH.');
+      expect(content).toContain('Día completo');
+      expect(content).toContain('Boletas activas');
+
+      const component = fixture.componentInstance as unknown as {
+        activeTab: { set(value: string): void };
+      };
+      component.activeTab.set('enviadas');
+      fixture.detectChanges();
+      content = text(fixture);
+      expect(content).toContain('Elaborado');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Formulario de permiso exige adjunto, bloquea boleta activa y confirma el envío', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestFormPage,
+      user,
+      routeStub({ type: 'PERMISO_CON_GOCE' }),
+    );
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    try {
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(
+          `/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`,
+        )
+        .flush([]);
+
+      const component = fixture.componentInstance as unknown as {
+        form: {
+          controls: Record<string, { setValue(value: unknown): void }>;
+        };
+        attachments: { set(value: VacationRequestAttachment[]): void };
+        activeBlocks: { set(value: VacationRequestActiveBlock[]): void };
+        formError: () => string | null;
+        confirmVisible: () => boolean;
+        openSend(): void;
+        saveDraft(): void;
+        confirmSubmit(): void;
+      };
+      component.form.controls['startDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['endDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['justification'].setValue('Trámite personal');
+
+      component.openSend();
+      expect(component.formError()).toContain('Guarde primero el borrador');
+
+      component.saveDraft();
+      const create = httpMock.expectOne('/api/vacation-requests');
+      expect(create.request.method).toBe('POST');
+      expect(create.request.body).toMatchObject({
+        vacationType: 'PERMISO_CON_GOCE',
+        year: YEAR,
+        startDate: `${YEAR}-01-12`,
+        endDate: `${YEAR}-01-12`,
+        portion: 'DIA_COMPLETO',
+      });
+      create.flush(requestFixture());
+
+      component.openSend();
+      expect(component.formError()).toContain('requiere al menos un documento de respaldo');
+
+      component.attachments.set([attachmentFixture()]);
+      component.activeBlocks.set([blockFixture()]);
+      component.openSend();
+      expect(component.formError()).toContain('Ya existe una boleta activa');
+
+      component.activeBlocks.set([]);
+      component.openSend();
+      const preview = httpMock.expectOne('/api/vacation-requests/preview');
+      expect(preview.request.method).toBe('POST');
+      preview.flush(previewFixture());
+      expect(component.confirmVisible()).toBe(true);
+
+      component.confirmSubmit();
+      const update = httpMock.expectOne(`/api/vacation-requests/${REQUEST_ID}`);
+      expect(update.request.method).toBe('PATCH');
+      update.flush(requestFixture());
+      const submit = httpMock.expectOne(`/api/vacation-requests/${REQUEST_ID}/submit`);
+      expect(submit.request.method).toBe('POST');
+      submit.flush(requestFixture({ status: 'ELABORADO', submittedAt: new Date().toISOString() }));
+
+      expect(navigate).toHaveBeenCalledWith(
+        ['/solicitudes', REQUEST_ID],
+        expect.objectContaining({ state: expect.any(Object) }),
+      );
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Detalle permite aprobar o rechazar solo al superior asignado', async () => {
+    const user = authUser('emp-supervisor-9', [
+      'vacation-balances.read',
+      'vacation-requests.approve',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestDetailPage,
+      user,
+      routeStub({ id: REQUEST_ID }),
+    );
+    try {
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}`)
+        .flush(
+          requestFixture({
+            employeeId: OWN_EMPLOYEE_ID,
+            status: 'ELABORADO',
+            submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+          }),
+        );
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
+        .flush([]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      let content = text(fixture);
+      expect(content).toContain('Permiso con goce de haberes');
+      expect(content).toContain('Funcionaria de Pruebas');
+      expect(content).toContain('Aprobar');
+      expect(content).toContain('Rechazar');
+
+      const component = fixture.componentInstance as unknown as {
+        openAction(action: string): void;
+        actionReason: { set(value: string): void };
+        actionError: () => string | null;
+        confirmAction(): void;
+      };
+      component.openAction('reject');
+      component.actionReason.set('No cumple requisitos');
+      component.confirmAction();
+      const reject = httpMock.expectOne(`/api/vacation-requests/${REQUEST_ID}/reject`);
+      expect(reject.request.method).toBe('POST');
+      expect(reject.request.body).toEqual({ reason: 'No cumple requisitos' });
+      reject.flush(
+        requestFixture({
+          employeeId: OWN_EMPLOYEE_ID,
+          status: 'RECHAZADO',
+          submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+          supervisorDecisionAt: `${YEAR}-01-12T09:00:00.000Z`,
+          supervisorDecisionBy: 'user-sup',
+          supervisorDecisionByName: 'Superior Pruebas',
+          supervisorDecisionReason: 'No cumple requisitos',
+        }),
+      );
+      httpMock
+        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
+        .flush([]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      content = text(fixture);
+      expect(content).toContain('Rechazado');
+      expect(content).toContain('No cumple requisitos');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Detalle de RR. HH. exige motivo para rechazar y permite consolidar', async () => {
+    const user = authUser('emp-rrhh-7', [
+      'vacation-balances.read',
+      'vacation-requests.consolidate',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestDetailPage,
+      user,
+      routeStub({ id: REQUEST_ID }),
+    );
+    try {
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}`)
+        .flush(
+          requestFixture({
+            employeeId: OWN_EMPLOYEE_ID,
+            status: 'APROBADO',
+            submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+            supervisorDecisionAt: `${YEAR}-01-12T09:00:00.000Z`,
+            supervisorDecisionBy: 'user-sup',
+          }),
+        );
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
+        .flush([]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      let content = text(fixture);
+      expect(content).toContain('Consolidar');
+      expect(content).toContain('Rechazar RR. HH.');
+
+      const component = fixture.componentInstance as unknown as {
+        openAction(action: string): void;
+        actionReason: { set(value: string): void };
+        actionError: () => string | null;
+        confirmAction(): void;
+      };
+      component.openAction('reject-rrhh');
+      component.confirmAction();
+      expect(component.actionError()).toContain('motivo obligatorio');
+      expect(httpMock.match(`/api/vacation-requests/${REQUEST_ID}/reject-rrhh`).length).toBe(0);
+
+      component.actionReason.set('Documentación insuficiente');
+      component.confirmAction();
+      const reject = httpMock.expectOne(`/api/vacation-requests/${REQUEST_ID}/reject-rrhh`);
+      expect(reject.request.body).toEqual({ reason: 'Documentación insuficiente' });
+      reject.flush(
+        requestFixture({
+          employeeId: OWN_EMPLOYEE_ID,
+          status: 'RECHAZADO_RRHH',
+          submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+          supervisorDecisionAt: `${YEAR}-01-12T09:00:00.000Z`,
+          supervisorDecisionBy: 'user-sup',
+          rrhhDecisionAt: `${YEAR}-01-13T09:00:00.000Z`,
+          rrhhDecisionBy: 'user-rrhh',
+          rrhhDecisionReason: 'Documentación insuficiente',
+        }),
+      );
+      httpMock
+        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
+        .flush([]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      content = text(fixture);
+      expect(content).toContain('Rechazado por RR. HH.');
+      expect(content).toContain('Documentación insuficiente');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+});

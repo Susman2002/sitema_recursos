@@ -26,4 +26,16 @@ export class ApiClient {
   delete<T>(path: string): Observable<T> {
     return this.http.delete<T>(`/api${path}`);
   }
+
+  /** Sube contenido binario sin JSON (adjuntos) y devuelve la respuesta JSON tipada. */
+  postBinary<T>(path: string, body: Blob, contentType: string): Observable<T> {
+    return this.http.post<T>(`/api${path}`, body, {
+      headers: { 'Content-Type': contentType },
+    });
+  }
+
+  /** Descarga una respuesta binaria (adjuntos protegidos por autenticación). */
+  getBlob(path: string): Observable<Blob> {
+    return this.http.get(`/api${path}`, { responseType: 'blob' });
+  }
 }

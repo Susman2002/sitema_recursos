@@ -1,0 +1,366 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>
+        @if (request(); as current) {
+          Boleta de {{ typeLabels[current.vacationType] }}
+        } @else {
+          Detalle de boleta
+        }
+      </h2>
+      <p class="muted">
+        Detalle institucional de la solicitud. Los adjuntos se descargan con autorización por
+        recurso; la edición solo está disponible para borradores propios.
+      </p>
+    </div>
+    <div class="actions">
+      <a class="action-link" [routerLink]="goBackLink()">Mis solicitudes</a>
+      <a class="action-link" routerLink="/solicitudes">Saldos y reglas</a>
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+  @if (loading()) {
+    <p class="empty-state">Cargando boleta…</p>
+  }
+
+  @if (request(); as current) {
+    <div class="toolbar">
+      <div class="actions">
+        <p-tag
+          [value]="statusLabels[current.status]"
+          [severity]="statusSeverity[current.status]"
+        />
+        @if (isOwn() && isActive()) {
+          <span class="muted">
+            Boleta activa: bloquea una nueva boleta del mismo tipo hasta su resolución terminal.
+          </span>
+        }
+      </div>
+      <div class="actions">
+        @if (canEdit()) {
+          <a class="action-link" [routerLink]="['/solicitudes', current.id, 'editar']">
+            Editar borrador
+          </a>
+        }
+        @if (canApprove()) {
+          <p-button label="Aprobar" icon="pi pi-check" size="small" (onClick)="openAction('approve')" />
+          <p-button
+            label="Rechazar"
+            icon="pi pi-times"
+            size="small"
+            severity="danger"
+            (onClick)="openAction('reject')"
+          />
+        }
+        @if (canConsolidate()) {
+          <p-button
+            label="Consolidar"
+            icon="pi pi-verified"
+            size="small"
+            (onClick)="openAction('consolidate')"
+          />
+          <p-button
+            label="Rechazar RR. HH."
+            icon="pi pi-times"
+            size="small"
+            severity="danger"
+            (onClick)="openAction('reject-rrhh')"
+          />
+        }
+      </div>
+    </div>
+
+    @if (current.status === 'ELABORADO' || current.status === 'APROBADO') {
+      <div class="notice">
+        La boleta está en estado {{ statusLabels[current.status] }}. Su edición y eliminación están
+        bloqueadas; la reserva de saldo, si corresponde, continúa activa hasta la consolidación o el
+        rechazo.
+      </div>
+    }
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Funcionario</span>
+        <strong>{{ current.institutionalId }}</strong>
+        <span class="muted">{{ current.employeeName }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Gestión</span>
+        <strong>{{ current.year }}</strong>
+        <span class="muted">Creada {{ current.createdAt.slice(0, 10) }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Fechas</span>
+        <strong>{{ requestDatesLabel(current) }}</strong>
+        @if (current.startDate === null) {
+          <span class="muted">Registro histórico sin fechas (Etapa 4).</span>
+        }
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Cantidad</span>
+        <strong>{{ requestQuantityLabel(current) }}</strong>
+        @if (current.portion) {
+          <span class="muted">{{ portionLabels[current.portion] }}</span>
+        }
+      </div>
+      @if (current.modality) {
+        <div class="summary-card">
+          <span class="summary-card__label">Modalidad</span>
+          <strong>{{ current.modality }}</strong>
+          @if (current.dayMoment) {
+            <span class="muted">{{ momentLabels[current.dayMoment] }}</span>
+          }
+        </div>
+      }
+      @if (current.firstMarkTime) {
+        <div class="summary-card">
+          <span class="summary-card__label">Marcados informativos</span>
+          <strong>{{ current.firstMarkTime }}</strong>
+          <span class="muted">
+            @if (current.secondMarkTime) {
+              Retorno/entrada: {{ current.secondMarkTime }}
+            } @else {
+              Un solo marcado (inicio o final de jornada).
+            }
+          </span>
+        </div>
+      }
+    </div>
+
+    <h3 class="section-title">Justificación</h3>
+    <p>{{ current.justification ?? 'Sin justificación registrada.' }}</p>
+
+    @if (current.ruleSnapshot) {
+      <h3 class="section-title">Resumen de reglas aplicadas al envío</h3>
+      <ul class="muted">
+        <li>Versión: {{ snapshotValue('version') }} · Modo: {{ snapshotValue('mode') }}.</li>
+        <li>Días calculados: {{ snapshotValue('computedDays') }}.</li>
+        <li>
+          Política de feriados: {{ snapshotValue('holidayPolicy') }} · Aplicación:
+          {{ snapshotValue('holidayPolicyApplied') }} · Días efectivos:
+          {{ snapshotValue('effectiveDays') }}.
+        </li>
+        <li>Tolerancia de marcado: {{ snapshotValue('markToleranceMinutes') }} minutos (informativa).</li>
+        <li>Horario considerado: {{ snapshotValue('schedule') }}.</li>
+      </ul>
+    }
+  }
+</p-card>
+
+@if (request(); as current) {
+  <p-card>
+    <div class="toolbar">
+      <div>
+        <h3>Documentos adjuntos</h3>
+        <p class="muted">
+          PDF, PNG o JPEG de hasta {{ maxAttachmentBytes / 1024 }} KB. La descarga requiere
+          autenticación y autorización sobre la solicitud.
+        </p>
+      </div>
+    </div>
+
+    @if (canEdit()) {
+      <div class="form-row">
+        <div class="field">
+          <label for="detail-file">Seleccionar archivo</label>
+          <input
+            id="detail-file"
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+            (change)="onFileSelected($event)"
+          />
+        </div>
+        <div class="field">
+          <label>&nbsp;</label>
+          <p-button
+            label="Adjuntar documento"
+            icon="pi pi-paperclip"
+            [loading]="uploading()"
+            [disabled]="!selectedFile()"
+            (onClick)="uploadSelected()"
+          />
+        </div>
+      </div>
+      @if (selectedFile(); as file) {
+        <p class="muted">Archivo seleccionado: {{ file.name }} ({{ formatFileSize(file.size) }}).</p>
+      }
+    }
+
+    @if (attachmentError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+
+    @if (current.vacationType === 'PERMISO_CON_GOCE' && current.attachments.length === 0) {
+      <p class="notice">
+        El permiso con goce de haberes exige al menos un documento de respaldo antes de enviarse.
+      </p>
+    }
+
+    @if (current.attachments.length === 0) {
+      <p class="empty-state">No hay documentos adjuntos.</p>
+    } @else {
+      <ul class="file-list">
+        @for (attachment of current.attachments; track attachment.id) {
+          <li>
+            <strong>{{ attachment.fileName }}</strong>
+            <span class="muted">{{ formatFileSize(attachment.sizeBytes) }}</span>
+            <button type="button" class="link-button" (click)="downloadAttachment(attachment)">
+              Descargar
+            </button>
+            @if (canEdit()) {
+              <button
+                type="button"
+                class="link-button danger"
+                [disabled]="deletingAttachmentId() === attachment.id"
+                (click)="deleteAttachment(attachment)"
+              >
+                {{ deletingAttachmentId() === attachment.id ? 'Eliminando…' : 'Quitar' }}
+              </button>
+            }
+          </li>
+        }
+      </ul>
+    }
+  </p-card>
+
+  <p-card>
+    <h3>Reserva, obligaciones y decisiones</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Reserva de saldo</span>
+        @if (current.reservation; as reservation) {
+          <strong>{{ reservation.reservedDays }} día(s) · {{ reservation.status }}</strong>
+          <span class="muted">Creada {{ reservation.createdAt.slice(0, 10) }}</span>
+          @if (reservation.releasedAt) {
+            <span class="muted">Liberada {{ reservation.releasedAt.slice(0, 10) }}</span>
+          }
+          @if (reservation.consumedAt) {
+            <span class="muted">Consumida {{ reservation.consumedAt.slice(0, 10) }}</span>
+          }
+        } @else {
+          <strong>Sin reserva</strong>
+          <span class="muted">
+            Los permisos y las dos horas administrativas no reservan saldo de vacaciones.
+          </span>
+        }
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Reprogramación</span>
+        @if (current.reprogrammingObligation; as obligation) {
+          <strong>{{ obligation.days }} día(s) · {{ obligation.status }}</strong>
+          <span class="muted">Origen: {{ obligation.origin }}</span>
+        } @else {
+          <strong>Sin obligación</strong>
+          <span class="muted">Solo la vacación a cuenta genera una obligación de reprogramación.</span>
+        }
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Decisión del jefe inmediato</span>
+        @if (current.supervisorDecisionAt) {
+          <strong>{{ current.supervisorDecisionByName ?? current.supervisorDecisionBy }}</strong>
+          <span class="muted">{{ current.supervisorDecisionAt.slice(0, 10) }}</span>
+          @if (current.supervisorDecisionReason) {
+            <span class="muted">Motivo: {{ current.supervisorDecisionReason }}</span>
+          }
+        } @else {
+          <strong>Pendiente</strong>
+          <span class="muted">Sin decisión del inmediato superior.</span>
+        }
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Decisión de RR. HH.</span>
+        @if (current.rrhhDecisionAt) {
+          <strong>{{ current.rrhhDecisionByName ?? current.rrhhDecisionBy }}</strong>
+          <span class="muted">{{ current.rrhhDecisionAt.slice(0, 10) }}</span>
+          @if (current.rrhhDecisionReason) {
+            <span class="muted">Motivo: {{ current.rrhhDecisionReason }}</span>
+          }
+        } @else {
+          <strong>Pendiente</strong>
+          <span class="muted">Sin decisión de RR. HH.</span>
+        }
+      </div>
+    </div>
+  </p-card>
+}
+
+<p-dialog
+  [header]="actionTitle()"
+  [visible]="actionVisible()"
+  (visibleChange)="actionVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '520px' }"
+>
+  @if (request(); as current) {
+    <p>
+      Boleta de <strong>{{ typeLabels[current.vacationType] }}</strong> —
+      {{ current.institutionalId }} — {{ requestDatesLabel(current) }}.
+    </p>
+  }
+  @if (action() === 'approve') {
+    <p class="muted">
+      La boleta pasará a APROBADO y se derivará a RR. HH. La reserva de saldo, si existe, continúa
+      activa.
+    </p>
+  } @else if (action() === 'reject') {
+    <p class="muted">
+      La boleta pasará a RECHAZADO. Se liberará la reserva, si existe, y no se consumirá saldo. El
+      motivo es opcional.
+    </p>
+  } @else if (action() === 'consolidate') {
+    <p class="muted">
+      La boleta pasará a CONSOLIDADO. La reserva se convertirá en consumo definitivo dentro de una
+      transacción, sin doble descuento.
+    </p>
+  } @else if (action() === 'reject-rrhh') {
+    <p class="muted">
+      La boleta pasará a RECHAZADO_RRHH. Se liberará la reserva, si existe, sin consumir saldo. El
+      motivo es obligatorio.
+    </p>
+  }
+
+  @if (actionNeedsReason()) {
+    <div class="field">
+      <label for="decision-reason">
+        Motivo
+        @if (actionReasonRequired()) {
+          <span class="muted">(obligatorio)</span>
+        } @else {
+          <span class="muted">(opcional)</span>
+        }
+      </label>
+      <textarea
+        id="decision-reason"
+        rows="3"
+        maxlength="500"
+        [value]="actionReason()"
+        (input)="onReasonInput($event)"
+      ></textarea>
+    </div>
+  }
+
+  @if (actionError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+
+  <div class="actions">
+    <p-button
+      [label]="actionConfirmLabel()"
+      icon="pi pi-check"
+      [loading]="actionSubmitting()"
+      (onClick)="confirmAction()"
+    />
+    <p-button
+      label="Cancelar"
+      severity="secondary"
+      [text]="true"
+      (onClick)="actionVisible.set(false)"
+    />
+  </div>
+</p-dialog>

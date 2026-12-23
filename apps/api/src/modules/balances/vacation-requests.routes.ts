@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
-import { Router, type RequestHandler } from 'express';
+import express, { Router, type RequestHandler } from 'express';
+import { REQUEST_ATTACHMENT_MAX_BYTES, REQUEST_ATTACHMENT_MIME_TYPES } from '@rrhh/contracts';
 import { asyncHandler } from '../../shared/http.js';
 import { requiredUuid } from '../../shared/validation.js';
 import { getAuth, requirePermission } from '../auth/auth.middleware.js';
@@ -11,9 +12,35 @@ function toActor(req: Parameters<RequestHandler>[0]): VacationActor {
   return { userId: auth.id, employeeId: auth.employeeId, permissions: auth.permissions };
 }
 
-export function createVacationRequestsRouter(pool: Pool, authenticate: RequestHandler): Router {
+function contentDisposition(fileName: string): string {
+  const asciiFallback = fileName.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
+const allowedAttachmentMimeTypes = new Set<string>(REQUEST_ATTACHMENT_MIME_TYPES);
+
+const requireAttachmentContentType: RequestHandler = (req, res, next) => {
+  const header = req.headers['content-type'];
+  const contentType = typeof header === 'string' ? header.split(';')[0]?.trim().toLowerCase() : '';
+  if (!contentType || !allowedAttachmentMimeTypes.has(contentType)) {
+    res.status(415).json({
+      error: {
+        code: 'UNSUPPORTED_MEDIA_TYPE',
+        message: 'El documento adjunto debe ser PDF, PNG o JPEG',
+      },
+    });
+    return;
+  }
+  next();
+};
+
+export function createVacationRequestsRouter(
+  pool: Pool,
+  authenticate: RequestHandler,
+  now: () => Date = () => new Date(),
+): Router {
   const router = Router();
-  const service = new VacationRequestsService(pool);
+  const service = new VacationRequestsService(pool, now);
 
   router.use(authenticate);
 
@@ -29,6 +56,44 @@ export function createVacationRequestsRouter(pool: Pool, authenticate: RequestHa
           vacationType: req.query.vacationType,
         }),
       );
+    }),
+  );
+
+  router.get(
+    '/rules',
+    requirePermission('vacation-balances.read'),
+    asyncHandler(async (_req, res) => {
+      res.status(200).json(await service.getRules());
+    }),
+  );
+
+  router.get(
+    '/active-blocks',
+    requirePermission('vacation-balances.read'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(await service.listActiveBlocks(toActor(req), req.query.employeeId));
+    }),
+  );
+
+  router.get(
+    '/usage',
+    requirePermission('vacation-balances.read'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(
+        await service.getUsage(toActor(req), {
+          employeeId: req.query.employeeId,
+          year: req.query.year,
+          month: req.query.month,
+        }),
+      );
+    }),
+  );
+
+  router.post(
+    '/preview',
+    requirePermission('vacation-requests.write'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(await service.preview(toActor(req), req.body));
     }),
   );
 
@@ -74,6 +139,56 @@ export function createVacationRequestsRouter(pool: Pool, authenticate: RequestHa
     asyncHandler(async (req, res) => {
       const id = requiredUuid(req.params.id, 'id');
       res.status(200).json(await service.submit(toActor(req), id));
+    }),
+  );
+
+  router.post(
+    '/:id/attachments',
+    requirePermission('vacation-requests.write'),
+    requireAttachmentContentType,
+    express.raw({
+      type: [...REQUEST_ATTACHMENT_MIME_TYPES],
+      limit: REQUEST_ATTACHMENT_MAX_BYTES,
+    }),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const fileName = typeof req.query.filename === 'string' ? req.query.filename : undefined;
+      const attachment = await service.uploadAttachment(
+        toActor(req),
+        id,
+        fileName,
+        req.headers['content-type'],
+        req.body,
+      );
+      res.status(201).json(attachment);
+    }),
+  );
+
+  router.get(
+    '/:id/attachments/:attachmentId',
+    requirePermission('vacation-balances.read'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const attachmentId = requiredUuid(req.params.attachmentId, 'attachmentId');
+      const file = await service.downloadAttachment(toActor(req), id, attachmentId);
+      res.status(200);
+      res.setHeader('Content-Type', file.mimeType);
+      res.setHeader('Content-Length', String(file.sizeBytes));
+      res.setHeader('Content-Disposition', contentDisposition(file.fileName));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.send(Buffer.from(file.content));
+    }),
+  );
+
+  router.delete(
+    '/:id/attachments/:attachmentId',
+    requirePermission('vacation-requests.write'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      const attachmentId = requiredUuid(req.params.attachmentId, 'attachmentId');
+      await service.deleteAttachment(toActor(req), id, attachmentId);
+      res.status(204).send();
     }),
   );
 

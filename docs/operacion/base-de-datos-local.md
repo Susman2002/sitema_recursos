@@ -16,9 +16,10 @@ CREATE ROLE rrhh_dev WITH LOGIN PASSWORD 'CAMBIAR_PASSWORD';
 CREATE DATABASE rrhh_sistema_dev OWNER rrhh_dev;
 ```
 
-> **Estado actual (22/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
+> **Estado actual (23/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
 > local y tiene aplicadas `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql`,
-> `0003_etapa3_parametrizacion.sql` y `0004_etapa4_motor_saldos.sql` en `schema_migrations`. La
+> `0003_etapa3_parametrizacion.sql`, `0004_etapa4_motor_saldos.sql` y
+> `0005_etapa5_boletas.sql` en `schema_migrations`. La
 > conexión de desarrollo usa el usuario `postgres` definido en `.env`; crear el rol dedicado
 > `rrhh_dev` queda como recomendación para separar privilegios.
 
@@ -63,11 +64,13 @@ Migraciones existentes:
 | `0002_etapa2_identidad_organizacion.sql` | `roles`, `permissions`, `role_permissions`, `users`, `user_roles`, `refresh_tokens`, `departments`, `employees`, `employee_supervisors`, `employment_records`, `audit_logs`; catálogo base de roles/permisos (`ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`) |
 | `0003_etapa3_parametrizacion.sql` | `work_schedules`, `schedule_segments`, `employee_schedule_assignments`, `cas_records`, `vacation_entitlement_versions`, `vacation_entitlement_ranges`, `vacation_accrual_versions`, `vacation_accrual_rates`, `work_calendars`, `holidays`, `system_parameters`, `initial_balance_imports`, `vacation_initial_balances`, `vacation_ledger`; catálogos base de escalas/tasas v1 (`PENDING_RRHH`), parámetros pendientes y 8 permisos nuevos |
 | `0004_etapa4_motor_saldos.sql` | Extiende `vacation_ledger` (`idempotency_key`, nuevos tipos de movimiento y `CHECK` de signos); crea `vacation_requests`, `vacation_reservations`, `vacation_reprogramming_obligations`, `vacation_balance_adjustments`, `vacation_year_closures`; 6 permisos nuevos de Etapa 4 y su asignación a roles |
+| `0005_etapa5_boletas.sql` | Amplía `vacation_requests` a los cuatro tipos de boleta (`start_date`, `end_date`, `portion`, `minutes`, `day_moment`, marcados, `modality`, `rule_snapshot` y `CHECK` por tipo); crea `vacation_request_attachments`; agrega índices y el parámetro `mark_tolerance_minutes = 5` |
 
-> **Verificación (22/12/2026):** `0002`, `0003` y `0004` quedaron aplicadas en `rrhh_sistema_dev`. Una
-> segunda ejecución de `npm run migrate -w api` responde «Sin migraciones pendientes». El detalle
-> de esquemas está en `docs/arquitectura/modelo-datos-etapa2.md`,
-> `docs/arquitectura/modelo-datos-etapa3.md` y `docs/arquitectura/modelo-datos-etapa4.md`.
+> **Verificación (23/12/2026):** `0002`, `0003`, `0004` y `0005` quedaron aplicadas en
+> `rrhh_sistema_dev`. Una segunda ejecución de `npm run migrate -w api` responde «Sin migraciones
+> pendientes». El detalle de esquemas está en `docs/arquitectura/modelo-datos-etapa2.md`,
+> `docs/arquitectura/modelo-datos-etapa3.md`, `docs/arquitectura/modelo-datos-etapa4.md` y
+> `docs/arquitectura/modelo-datos-etapa5.md`.
 
 Para producción (tras compilar): `npm run migrate:prod -w api` (requiere `dist/`).
 

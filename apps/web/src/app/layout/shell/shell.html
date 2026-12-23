@@ -34,6 +34,15 @@
   <nav class="shell__nav" aria-label="Navegación principal">
     <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">Inicio</a>
     <a routerLink="/funcionarios" routerLinkActive="active">Funcionarios</a>
+    @if (auth.hasPermission('vacation-balances.read')) {
+      <a
+        routerLink="/solicitudes"
+        routerLinkActive="active"
+        [routerLinkActiveOptions]="{ exact: true }"
+        >Saldos y boletas</a
+      >
+      <a routerLink="/solicitudes/lista" routerLinkActive="active">Mis solicitudes</a>
+    }
     @if (auth.hasPermission('departments.read')) {
       <a routerLink="/unidades" routerLinkActive="active">Unidades</a>
     }

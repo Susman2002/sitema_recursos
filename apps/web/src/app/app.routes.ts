@@ -62,6 +62,41 @@ export const routes: Routes = [
         canActivate: [permissionGuard('initial-balances.read')],
       },
       {
+        path: 'solicitudes',
+        loadComponent: () =>
+          import('./pages/requests/request-dashboard').then((m) => m.RequestDashboardPage),
+        title: 'Mis saldos y boletas · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-balances.read')],
+      },
+      {
+        path: 'solicitudes/lista',
+        loadComponent: () =>
+          import('./pages/requests/request-list').then((m) => m.RequestListPage),
+        title: 'Mis solicitudes · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-balances.read')],
+      },
+      {
+        path: 'solicitudes/nueva',
+        loadComponent: () =>
+          import('./pages/requests/request-form').then((m) => m.RequestFormPage),
+        title: 'Nueva boleta · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-requests.write')],
+      },
+      {
+        path: 'solicitudes/:id/editar',
+        loadComponent: () =>
+          import('./pages/requests/request-form').then((m) => m.RequestFormPage),
+        title: 'Editar borrador · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-requests.write')],
+      },
+      {
+        path: 'solicitudes/:id',
+        loadComponent: () =>
+          import('./pages/requests/request-detail').then((m) => m.RequestDetailPage),
+        title: 'Detalle de boleta · RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-balances.read')],
+      },
+      {
         path: 'usuarios',
         loadComponent: () => import('./pages/users/users').then((m) => m.UsersPage),
         title: 'Usuarios y roles · RR. HH. AGEMED',

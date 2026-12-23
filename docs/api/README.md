@@ -1,4 +1,4 @@
-# Documentación de la API (Etapa 4)
+# Documentación de la API (Etapa 5)
 
 Todos los endpoints responden JSON con el formato de error uniforme
 `{ "error": { "code": "...", "message": "..." } }`. Los contratos TypeScript viven en
@@ -16,7 +16,7 @@ Todos los endpoints responden JSON con el formato de error uniforme
 | Calendario y feriados | `/api/calendar` | [`calendar.md`](./calendar.md) |
 | Saldos iniciales | `/api/initial-balances` | [`initial-balances.md`](./initial-balances.md) |
 | Saldos, libro de movimientos y cierre anual | `/api/vacation-balances` | [`vacation-balances.md`](./vacation-balances.md) |
-| Solicitudes de vacaciones | `/api/vacation-requests` | [`vacation-requests.md`](./vacation-requests.md) |
+| Boletas de permiso y vacaciones | `/api/vacation-requests` | [`vacation-requests.md`](./vacation-requests.md) |
 | Auditoría | `/api/audit-logs` | [`audit.md`](./audit.md) |
 
 ## Autenticación
@@ -59,6 +59,7 @@ Todos los endpoints responden JSON con el formato de error uniforme
 
 La autorización se valida siempre en el backend; los guards y la navegación de Angular son
 solo experiencia de usuario. Los permisos de aprobación además exigen relación vigente de
-superior inmediato (`employee_supervisors`) y nunca permiten autoaprobación. Las etapas 4
-implementan el motor backend (saldos, reservas y transiciones); las pantallas de solicitudes y
-saldo del funcionario corresponden a la Etapa 5.
+superior inmediato (`employee_supervisors`) y nunca permiten autoaprobación. La Etapa 5 incorpora
+las pantallas web de saldos y solicitudes, los cuatro tipos de boleta, previsualización, uso,
+bloqueo de boleta activa y adjuntos digitalizados validados. El correlativo anual y el QR oficial
+corresponden a la Etapa 7.

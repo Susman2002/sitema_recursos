@@ -50,6 +50,30 @@ export function errorHandler(
     return;
   }
 
+  if (
+    isRecord(error) &&
+    (error['type'] === 'entity.too.large' ||
+      (typeof error['status'] === 'number' && error['status'] === 413))
+  ) {
+    res.status(413).json({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'El archivo supera el tamaño máximo permitido',
+      },
+    });
+    return;
+  }
+
+  if (isRecord(error) && typeof error['type'] === 'string' && error['status'] === 415) {
+    res.status(415).json({
+      error: {
+        code: 'UNSUPPORTED_MEDIA_TYPE',
+        message: 'Tipo de contenido no soportado',
+      },
+    });
+    return;
+  }
+
   const pgCode = pgErrorCode(error);
   if (pgCode === '23505') {
     res.status(409).json({

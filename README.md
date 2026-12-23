@@ -5,7 +5,7 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
 **Stack:** Angular 21 + PrimeNG 21, Express 5 + Node.js + TypeScript, PostgreSQL 17.
 **Entorno:** local nativo (sin Docker, según `AGENTS.md`).
 
-## Estado actual: Etapa 4 completada
+## Estado actual: Etapa 5 completada
 
 - Monorepo con `npm workspaces`.
 - API Express 5 con `pg` directo, SQL parametrizado y migraciones versionadas.
@@ -53,11 +53,31 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
     `false` (pendiente #2), política de feriados en rangos `NULL` (pendiente #1), rechazo por
     saldo totalmente reservado (pendiente #3) y formato histórico provisional (pendiente #10).
     Sin pantallas web nuevas en esta etapa (los formularios/bandejas corresponden a Etapa 5).
+- **Etapa 5 – emisión de boletas y reglas por tipo:**
+  - Cuatro tipos de boleta: permiso con goce de haberes (fecha hábil, medio día/día completo,
+    máximo 2 días por gestión y adjunto obligatorio), dos horas administrativas (bloques de
+    30/60/90/120 min, máximo 120 min/mes, modalidad normal o emergencia con 24 h de anticipación
+    y marcados según el momento), vacación a cuenta (máximo 5 días, saldo disponible, 24 h de
+    anticipación y obligación de reprogramación) y vacación programada (rango con días laborables
+    calculados por calendario y saldo no comprometido).
+  - Pantallas web `/solicitudes` (saldo, uso, reglas y boletas activas), `/solicitudes/lista`
+    (borradores, enviadas e historial), formularios por tipo con resumen/confirmación y detalle con
+    decisiones. Edición y eliminación solo en borrador.
+  - Previsualización de reglas (`POST /preview`), uso por funcionario (`GET /usage`) y bloqueo de
+    una nueva boleta del mismo tipo mientras exista otra en `ELABORADO` o `APROBADO`
+    (`GET /active-blocks` y `409 ACTIVE_REQUEST_OF_TYPE_EXISTS`).
+  - Adjuntos digitalizados PDF/PNG/JPEG (máximo 2 MB) con validación de MIME, extensión, firma
+    binaria, tamaño y `sha256`; almacenamiento privado y descarga autorizada.
+  - Reglas pendientes conservadas: política de feriados en rangos `NULL` (bloquea rangos con
+    feriados hábiles), medio día de docencia bloqueado, tolerancia de 5 min solo informativa,
+    devengamiento desactivado y rechazo automático sin plazo. El correlativo y el QR oficial
+    corresponden a la Etapa 7.
 - Migraciones `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql`,
-  `0003_etapa3_parametrizacion.sql` y `0004_etapa4_motor_saldos.sql`; semillas demo de desarrollo
-  idempotentes (bloqueadas en producción; no precargan saldos iniciales).
+  `0003_etapa3_parametrizacion.sql`, `0004_etapa4_motor_saldos.sql` y
+  `0005_etapa5_boletas.sql`; semillas demo de desarrollo idempotentes (bloqueadas en producción;
+  no precargan saldos iniciales ni solicitudes).
 
-Ver detalle en [`Etapa4.md`](./Etapa4.md), [`Etapa3.md`](./Etapa3.md), [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
+Ver detalle en [`Etapa5.md`](./Etapa5.md), [`Etapa4.md`](./Etapa4.md), [`Etapa3.md`](./Etapa3.md), [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 
 ## Requisitos del entorno
 
@@ -75,11 +95,12 @@ Ver detalle en [`Etapa4.md`](./Etapa4.md), [`Etapa3.md`](./Etapa3.md), [`Etapa2.
 ├── Etapa2.md
 ├── Etapa3.md
 ├── Etapa4.md
+├── Etapa5.md
 ├── package.json
 ├── scripts/dev.mjs
 ├── apps/
 │   ├── api/                  # Express 5 + TypeScript (puerto 3000)
-│   │   ├── migrations/       # Migraciones SQL versionadas (0001 a 0004)
+│   │   ├── migrations/       # Migraciones SQL versionadas (0001 a 0005)
 │   │   ├── src/
 │   │   └── tests/
 │   └── web/                  # Angular 21 + PrimeNG (puerto 4200)
@@ -88,7 +109,7 @@ Ver detalle en [`Etapa4.md`](./Etapa4.md), [`Etapa3.md`](./Etapa3.md), [`Etapa2.
 │   └── contracts/            # Tipos HTTP compartidos (@rrhh/contracts)
 └── docs/
     ├── api/                  # Contratos de la API (auth, usuarios, unidades, funcionarios, horarios, vacaciones, calendario, saldos, auditoría)
-    ├── arquitectura/         # Estado inicial, modelo de datos Etapas 2, 3 y 4
+    ├── arquitectura/         # Estado inicial, modelo de datos Etapas 2, 3, 4 y 5
     ├── decisiones/           # ADR-001, ADR-002 y ADR-003
     ├── operacion/
     └── requisitos/
@@ -148,11 +169,12 @@ en transacción y se registra en `schema_migrations`.
 
 ## Documentación
 
-- [`Etapa1.md`](./Etapa1.md) · [`Etapa2.md`](./Etapa2.md) · [`Etapa3.md`](./Etapa3.md) · [`Etapa4.md`](./Etapa4.md)
+- [`Etapa1.md`](./Etapa1.md) · [`Etapa2.md`](./Etapa2.md) · [`Etapa3.md`](./Etapa3.md) · [`Etapa4.md`](./Etapa4.md) · [`Etapa5.md`](./Etapa5.md)
 - [`docs/arquitectura/estado-inicial.md`](./docs/arquitectura/estado-inicial.md)
 - [`docs/arquitectura/modelo-datos-etapa2.md`](./docs/arquitectura/modelo-datos-etapa2.md)
 - [`docs/arquitectura/modelo-datos-etapa3.md`](./docs/arquitectura/modelo-datos-etapa3.md)
 - [`docs/arquitectura/modelo-datos-etapa4.md`](./docs/arquitectura/modelo-datos-etapa4.md)
+- [`docs/arquitectura/modelo-datos-etapa5.md`](./docs/arquitectura/modelo-datos-etapa5.md)
 - [`docs/requisitos/matriz-requisitos.md`](./docs/requisitos/matriz-requisitos.md)
 - [`docs/requisitos/pendientes-rrhh.md`](./docs/requisitos/pendientes-rrhh.md)
 - [`docs/decisiones/ADR-001-monorepo-npm-local-nativo.md`](./docs/decisiones/ADR-001-monorepo-npm-local-nativo.md)

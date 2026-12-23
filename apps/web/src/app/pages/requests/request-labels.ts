@@ -1,0 +1,74 @@
+import type {
+  TwoHoursDayMoment,
+  VacationDayPortion,
+  VacationRequest,
+  VacationRequestStatus,
+  VacationRequestType,
+} from '@rrhh/contracts';
+
+export const VACATION_TYPE_LABELS: Record<VacationRequestType, string> = {
+  PERMISO_CON_GOCE: 'Permiso con goce de haberes',
+  DOS_HORAS_ADMINISTRATIVAS: 'Dos horas administrativas',
+  VACACION_A_CUENTA: 'Vacación a cuenta',
+  VACACION_PROGRAMADA: 'Vacación programada',
+};
+
+export const VACATION_REQUEST_STATUS_LABELS: Record<VacationRequestStatus, string> = {
+  BORRADOR: 'Borrador',
+  ELABORADO: 'Elaborado',
+  APROBADO: 'Aprobado',
+  RECHAZADO: 'Rechazado',
+  CONSOLIDADO: 'Consolidado',
+  RECHAZADO_RRHH: 'Rechazado por RR. HH.',
+};
+
+export type RequestTagSeverity = 'success' | 'secondary' | 'info' | 'warn' | 'danger' | 'contrast';
+
+export const VACATION_REQUEST_STATUS_SEVERITY: Record<VacationRequestStatus, RequestTagSeverity> =
+  {
+    BORRADOR: 'secondary',
+    ELABORADO: 'info',
+    APROBADO: 'success',
+    RECHAZADO: 'danger',
+    CONSOLIDADO: 'success',
+    RECHAZADO_RRHH: 'danger',
+  };
+
+export const DAY_PORTION_LABELS: Record<VacationDayPortion, string> = {
+  DIA_COMPLETO: 'Día completo',
+  MEDIO_DIA: 'Medio día',
+};
+
+export const DAY_MOMENT_LABELS: Record<TwoHoursDayMoment, string> = {
+  INICIO_JORNADA: 'Inicio de jornada',
+  MEDIO_JORNADA: 'En medio de la jornada',
+  FINAL_JORNADA: 'Final de jornada',
+};
+
+export function vacationTypeLabel(type: VacationRequestType): string {
+  return VACATION_TYPE_LABELS[type];
+}
+
+export function statusLabel(status: VacationRequestStatus): string {
+  return VACATION_REQUEST_STATUS_LABELS[status];
+}
+
+export function requestDatesLabel(request: VacationRequest): string {
+  if (!request.startDate) {
+    return 'Sin fechas (registro histórico)';
+  }
+  if (!request.endDate || request.endDate === request.startDate) {
+    return request.startDate;
+  }
+  return `${request.startDate} a ${request.endDate}`;
+}
+
+export function requestQuantityLabel(request: VacationRequest): string {
+  if (request.minutes !== null) {
+    return `${request.minutes} minutos`;
+  }
+  if (request.days !== null) {
+    return `${request.days} día(s)`;
+  }
+  return 'Sin cantidad';
+}

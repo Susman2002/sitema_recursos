@@ -2,7 +2,7 @@
 
 **Estados:** `CONFIRMADA` (regla aprobada), `CONFIGURABLE` (parámetro administrable), `PENDIENTE_RRHH` (no se implementa como norma definitiva).
 **Fuentes:** `AGENTS.md` (prevalece) y `PLAN_DESARROLLO_AGENTES_IA.md` v1.1.
-**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapas 2, 3 y 4 en [`Etapa2.md`](../../Etapa2.md), [`Etapa3.md`](../../Etapa3.md) y [`Etapa4.md`](../../Etapa4.md).
+**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapas 2, 3, 4 y 5 en [`Etapa2.md`](../../Etapa2.md), [`Etapa3.md`](../../Etapa3.md), [`Etapa4.md`](../../Etapa4.md) y [`Etapa5.md`](../../Etapa5.md).
 
 ## Requisitos funcionales y reglas de negocio
 
@@ -68,9 +68,9 @@
 | 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
 | 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación, políticas `EXCLUIR`/`BLOQUEAR`/`null` |
 | 4 (completada) | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas, transiciones, límites, ajustes y cierre anual | Integración PostgreSQL (12 subtests), unitarias (5), concurrencia e idempotencia |
-| 5 | RF-007..010, RN-009, RN-015..017 | Boletas de los cuatro tipos | Unitarias por tipo, límites y bloqueos |
-| 6 | RN-012..014, RF-011 | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
-| 7 | RN-021..022, RF-012 | Correlativo, QR, adjuntos, notificaciones | Concurrencia, privacidad, archivos |
+| 5 (completada) | RF-007..010, RN-009, RN-015..017, RF-012 (adjuntos) | Boletas de los cuatro tipos, dashboard/bandejas/formularios web, adjuntos y bloqueo activo | Unitarias por tipo, límites, anticipación, bloqueos, adjuntos y pruebas web |
+| 6 | RF-011, RN-012..014 (flujo completo) | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
+| 7 | RN-021..022 | Correlativo, QR, notificaciones | Concurrencia, privacidad |
 | 8 | RF-014 | Paneles y reportes | Conciliación y permisos |
 | 9 | Todos | Seguridad, E2E, UAT | E2E de escenarios 1–14 del plan |
 | 10 | RNF-003 | Producción, migración y operación | Backup/restauración, piloto |
@@ -155,3 +155,36 @@ feriados aplicados a solicitudes, anticipación de 24 h, correlativos, QR, adjun
 automático por plazo (#4), suplencias/delegaciones (#5), flujo de reprogramación (#8), reportes
 administrativos y control de asistencia. Los pendientes #1, #2, #3, #10 y el resto siguen abiertos
 en [`pendientes-rrhh.md`](./pendientes-rrhh.md).
+
+## Avance de implementación — Etapa 5 (23/12/2026)
+
+Alcance implementado y verificado en `Etapa5.md` (rama `etapa-5`), migración
+`0005_etapa5_boletas.sql` aplicada en `rrhh_sistema_dev`. Las reglas pendientes de RR. HH. **no**
+se resolvieron por inferencia: la política de feriados sigue `NULL`, el motor de devengamiento
+sigue desactivado, el medio día en docencia sigue bloqueado y el rechazo automático sigue sin
+plazo activo.
+
+| Requisito / regla | Estado en Etapa 5 | Evidencia |
+| --- | --- | --- |
+| RF-007 Permiso con goce: medio día/día completo, máximo 2 días, adjunto obligatorio | Implementado | Fecha única hábil con calendario `PERMISO`; `portion` 1/0.5; `422 PERMISO_ANNUAL_LIMIT_EXCEEDED`; `422 PERMISO_EVIDENCE_REQUIRED`; adjunto PDF/PNG/JPEG validado; tolerancia de 5 min informativa |
+| RF-008 Dos horas: bloques 30/60/90/120, máximo 120 min/mes, 24 h o emergencia | Implementado | `INVALID_TWO_HOURS_BLOCK`; `422 TWO_HOURS_MONTHLY_LIMIT_EXCEEDED`; modalidad derivada en servidor; `EMERGENCIA` con justificación; marcados por momento |
+| RN-009 Límite mensual de dos horas sobre boletas consolidadas | Implementado | Cuenta `ELABORADO`/`APROBADO`/`CONSOLIDADO` del año-mes; excluye borradores y rechazadas |
+| RF-009 Vacación a cuenta: 5 días, saldo disponible, 24 h, justificación, medio día/día | Implementado | `422 INSUFFICIENT_ANTICIPATION`, `422 A_CUENTA_ANNUAL_LIMIT_EXCEEDED`, `422 INSUFFICIENT_VACATION_BALANCE`; medio día valida horario; obligación de reprogramación al reservar |
+| RF-010 Vacación programada: misma bolsa, días laborables, saldo no comprometido, justificación | Implementado con pendiente #1 | Días desde `effectiveDays` del calendario; `NO_BUSINESS_DAYS`; saldo disponible; rango con feriado bloqueado mientras la política sea `NULL`; no se fuerza por código solo la gestión siguiente |
+| RN-015 Borrador editable/eliminable, sin reserva, sin correlativo ni QR | Implementado | `BORRADOR` sin movimientos; adjuntos solo en borrador; edición/eliminación bloqueadas tras enviar (`REQUEST_NOT_DRAFT`) |
+| RN-016/RN-017 Bloqueo de boleta activa por tipo | Implementado backend y UI | `GET /active-blocks` y `preview.blockingActiveRequest`; `409 ACTIVE_REQUEST_OF_TYPE_EXISTS`; índice único parcial; correlativo y QR quedan para Etapa 7 |
+| RF-012 Adjuntos validados, privados y con acceso autorizado | Implementado para boletas | MIME/extensión/firma/tamaño/`sha256`; máximo 2 MB; descarga con autorización y `nosniff`; auditoría de carga/descarga/eliminación |
+| RN-006 Medio día en docencia | `PENDIENTE_RRHH` (#6) | `422 HALF_DAY_PENDING_RRHH` para `ESTUDIANTIL_DOCENCIA` |
+| RN-008 Feriado en rango de vacaciones | `PENDIENTE_RRHH` (#1) | `holiday_in_vacation_range_policy = NULL`; rango con feriado hábil bloqueado (`HOLIDAY_POLICY_UNDEFINED`) |
+| RN-013 Rechazo automático | `PENDIENTE_RRHH` (#4) | Sin tarea ni plazo activo |
+| RN-021/RN-022 Correlativo y QR | Fuera de alcance de Etapa 5 | Corresponden a las fases 7.1/7.2; no se asignan al enviar |
+| RF-013 Auditoría | Implementado | Acciones de boletas y adjuntos sin contraseñas, tokens, CI ni contenido de archivos |
+| RNF-002 `NUMERIC/DECIMAL` | Implementado | Días `NUMERIC(16,6)` y `BigInt` escalado; minutos `INTEGER`; sin `float/real` |
+| RNF-003 Migraciones versionadas | Implementado | `0005_etapa5_boletas.sql` aplicada y verificada |
+| RNF-004 Stack obligatorio | Implementado | Angular 21 + PrimeNG 21, Express 5 + TypeScript, PostgreSQL 17; sin dependencias nuevas |
+| RNF-005 Entorno local nativo | Implementado | Sin Docker ni contenedores |
+
+**Fuera de alcance de Etapa 5:** correlativo anual y QR oficial (Etapa 7), rechazo automático por
+plazo (#4), suplencias/delegaciones (#5), flujo de reprogramación directo a RR. HH. (#8), reportes
+administrativos (Etapa 8) y control de asistencia. Los pendientes #1, #2, #3, #4, #5, #6, #7, #8,
+#9, #10, #11 y #12 siguen abiertos en [`pendientes-rrhh.md`](./pendientes-rrhh.md).

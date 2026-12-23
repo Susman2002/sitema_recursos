@@ -137,6 +137,26 @@ function isHolidayPolicy(value: unknown): value is HolidayPolicy {
   return typeof value === 'string' && (HOLIDAY_POLICIES as readonly string[]).includes(value);
 }
 
+export async function loadCalendarSettings(db: Db): Promise<CalendarSettings> {
+  const result = await db.query<ParameterRow>(
+    `SELECT key, value, updated_at FROM system_parameters WHERE key = $1`,
+    [POLICY_KEY],
+  );
+  const row = result.rows[0];
+  const policy = row && isHolidayPolicy(row.value) ? row.value : null;
+  return {
+    holidayInVacationRangePolicy: policy,
+    holidayPolicyPending: true,
+    accrualEngineEnabled: false,
+    updatedAt: row ? row.updated_at.toISOString() : null,
+    notes: [
+      'El parámetro de feriado dentro de vacaciones no tiene valor por defecto (pendiente #1).',
+      'Mientras no se defina, los rangos de vacaciones con feriados hábiles quedan bloqueados.',
+      'El motor de devengamiento permanece desactivado (pendiente #2).',
+    ],
+  };
+}
+
 export class CalendarService {
   constructor(private readonly pool: Pool) {}
 
@@ -523,23 +543,7 @@ export class CalendarService {
   }
 
   async getSettings(): Promise<CalendarSettings> {
-    const result = await this.pool.query<ParameterRow>(
-      `SELECT key, value, updated_at FROM system_parameters WHERE key = $1`,
-      [POLICY_KEY],
-    );
-    const row = result.rows[0];
-    const policy = row && isHolidayPolicy(row.value) ? row.value : null;
-    return {
-      holidayInVacationRangePolicy: policy,
-      holidayPolicyPending: true,
-      accrualEngineEnabled: false,
-      updatedAt: row ? row.updated_at.toISOString() : null,
-      notes: [
-        'El parámetro de feriado dentro de vacaciones no tiene valor por defecto (pendiente #1).',
-        'Mientras no se defina, los rangos de vacaciones con feriados hábiles quedan bloqueados.',
-        'El motor de devengamiento permanece desactivado (pendiente #2).',
-      ],
-    };
+    return loadCalendarSettings(this.pool);
   }
 
   async updateSettings(actorUserId: string, body: unknown): Promise<CalendarSettings> {
@@ -581,13 +585,23 @@ export class CalendarService {
     endDateInput: unknown,
     requestTypeInput: unknown,
   ): Promise<CalendarRangeCheck> {
+    return checkRangeWithDb(this.pool, startDateInput, endDateInput, requestTypeInput);
+  }
+}
+
+export async function checkRangeWithDb(
+  db: Db,
+  startDateInput: unknown,
+  endDateInput: unknown,
+  requestTypeInput: unknown,
+): Promise<CalendarRangeCheck> {
     const startDate = requiredDate(startDateInput, 'startDate');
     const endDate = requiredDate(endDateInput, 'endDate');
     const requestType = requiredEnum(requestTypeInput, 'requestType', REQUEST_TYPES);
     const dates = enumerateDateRange(startDate, endDate, 366);
     const startYear = yearFromDate(startDate);
     const endYear = yearFromDate(endDate);
-    const calendarYears = await this.pool.query<{ year: number; active: boolean }>(
+    const calendarYears = await db.query<{ year: number; active: boolean }>(
       `SELECT year, active FROM work_calendars WHERE year BETWEEN $1 AND $2`,
       [startYear, endYear],
     );
@@ -611,11 +625,11 @@ export class CalendarService {
     }
 
     const [holidaysResult, settings] = await Promise.all([
-      this.pool.query<HolidayRow>(
+      db.query<HolidayRow>(
         `${HOLIDAY_SELECT} WHERE h.holiday_date BETWEEN $1 AND $2 ORDER BY h.holiday_date ASC`,
         [startDate, endDate],
       ),
-      this.getSettings(),
+      loadCalendarSettings(db),
     ]);
     const holidayByDate = new Map<string, Holiday>();
     for (const row of holidaysResult.rows) {
@@ -757,5 +771,4 @@ export class CalendarService {
       policyApplied: 'UNDEFINED',
       errors,
     };
-  }
 }

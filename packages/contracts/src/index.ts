@@ -776,12 +776,45 @@ export const VACATION_LEDGER_MOVEMENT_TYPES: readonly VacationLedgerMovementType
   'AJUSTE',
 ];
 
-export type VacationRequestType = 'VACACION_A_CUENTA' | 'VACACION_PROGRAMADA';
+export type VacationRequestType =
+  | 'PERMISO_CON_GOCE'
+  | 'DOS_HORAS_ADMINISTRATIVAS'
+  | 'VACACION_A_CUENTA'
+  | 'VACACION_PROGRAMADA';
 
 export const VACATION_REQUEST_TYPES: readonly VacationRequestType[] = [
+  'PERMISO_CON_GOCE',
+  'DOS_HORAS_ADMINISTRATIVAS',
   'VACACION_A_CUENTA',
   'VACACION_PROGRAMADA',
 ];
+
+export type VacationDayPortion = 'DIA_COMPLETO' | 'MEDIO_DIA';
+
+export const VACATION_DAY_PORTIONS: readonly VacationDayPortion[] = ['DIA_COMPLETO', 'MEDIO_DIA'];
+
+export type TwoHoursDayMoment = 'INICIO_JORNADA' | 'MEDIO_JORNADA' | 'FINAL_JORNADA';
+
+export const TWO_HOURS_DAY_MOMENTS: readonly TwoHoursDayMoment[] = [
+  'INICIO_JORNADA',
+  'MEDIO_JORNADA',
+  'FINAL_JORNADA',
+];
+
+export type TwoHoursModality = 'NORMAL' | 'EMERGENCIA';
+
+export const TWO_HOURS_MODALITIES: readonly TwoHoursModality[] = ['NORMAL', 'EMERGENCIA'];
+
+export const TWO_HOURS_ALLOWED_MINUTES = [30, 60, 90, 120] as const;
+
+export const PERMISO_CON_GOCE_ANNUAL_LIMIT_DAYS = '2' as const;
+export const TWO_HOURS_MONTHLY_LIMIT_MINUTES = 120 as const;
+export const REQUEST_ATTACHMENT_MAX_BYTES = 2_097_152 as const;
+export const REQUEST_ATTACHMENT_MIME_TYPES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+] as const;
 
 export type VacationRequestStatus =
   | 'BORRADOR'
@@ -876,6 +909,17 @@ export interface VacationReprogrammingObligation {
   resolvedBy: string | null;
 }
 
+export interface VacationRequestAttachment {
+  id: string;
+  requestId: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  createdAt: string;
+  createdBy: string;
+}
+
 export interface VacationRequest {
   id: string;
   employeeId: string;
@@ -883,8 +927,17 @@ export interface VacationRequest {
   employeeName: string;
   vacationType: VacationRequestType;
   year: number;
-  days: string;
-  justification: string;
+  days: string | null;
+  justification: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  portion: VacationDayPortion | null;
+  minutes: number | null;
+  dayMoment: TwoHoursDayMoment | null;
+  firstMarkTime: string | null;
+  secondMarkTime: string | null;
+  modality: TwoHoursModality | null;
+  ruleSnapshot: Record<string, unknown> | null;
   status: VacationRequestStatus;
   createdAt: string;
   createdBy: string;
@@ -900,21 +953,119 @@ export interface VacationRequest {
   rrhhDecisionReason: string | null;
   reservation: VacationReservation | null;
   reprogrammingObligation: VacationReprogrammingObligation | null;
+  attachments: VacationRequestAttachment[];
 }
 
 export interface CreateVacationRequestInput {
   employeeId?: string;
   vacationType: VacationRequestType;
   year: number;
-  days: string | number;
-  justification: string;
+  days?: string | number;
+  justification?: string;
+  startDate?: string;
+  endDate?: string;
+  portion?: VacationDayPortion;
+  minutes?: number;
+  dayMoment?: TwoHoursDayMoment;
+  firstMarkTime?: string;
+  secondMarkTime?: string;
 }
 
 export interface UpdateVacationRequestInput {
   vacationType?: VacationRequestType;
   year?: number;
   days?: string | number;
-  justification?: string;
+  justification?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  portion?: VacationDayPortion | null;
+  minutes?: number | null;
+  dayMoment?: TwoHoursDayMoment | null;
+  firstMarkTime?: string | null;
+  secondMarkTime?: string | null;
+}
+
+export interface VacationRequestRules {
+  permitAnnualLimitDays: string;
+  twoHoursMonthlyLimitMinutes: number;
+  twoHoursAllowedMinutes: number[];
+  twoHoursMinimumAnticipationHours: number;
+  aCuentaAnnualLimitDays: string;
+  aCuentaMinimumAnticipationHours: number;
+  markToleranceMinutes: number;
+  attachmentMaxBytes: number;
+  attachmentMimeTypes: string[];
+  halfDayPendingScheduleTypes: ScheduleType[];
+  holidayInVacationRangePolicy: HolidayPolicy | null;
+  notes: string[];
+}
+
+export interface VacationRequestActiveBlock {
+  requestId: string;
+  vacationType: VacationRequestType;
+  status: 'ELABORADO' | 'APROBADO';
+  days: string | null;
+  startDate: string | null;
+  endDate: string | null;
+  minutes: number | null;
+  submittedAt: string | null;
+}
+
+export interface VacationRequestUsage {
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  month: string;
+  permitUsedDays: string;
+  permitLimitDays: string;
+  permitAvailableDays: string;
+  aCuentaUsedDays: string;
+  aCuentaLimitDays: string;
+  aCuentaAvailableDays: string;
+  twoHoursUsedMinutes: number;
+  twoHoursLimitMinutes: number;
+  twoHoursAvailableMinutes: number;
+  statusCounts: Record<VacationRequestStatus, number>;
+  activeRequests: VacationRequestActiveBlock[];
+}
+
+export interface VacationRequestPreviewIssue {
+  code: string;
+  message: string;
+  date?: string;
+}
+
+export interface VacationRequestPreview {
+  vacationType: VacationRequestType;
+  year: number;
+  startDate: string | null;
+  endDate: string | null;
+  portion: VacationDayPortion | null;
+  computedDays: string | null;
+  minutes: number | null;
+  dayMoment: TwoHoursDayMoment | null;
+  firstMarkTime: string | null;
+  secondMarkTime: string | null;
+  modality: TwoHoursModality | null;
+  justificationRequired: boolean;
+  attachmentRequired: boolean;
+  markToleranceMinutes: number;
+  holidayPolicy: HolidayPolicy | null;
+  holidayPolicyApplied: 'NOT_APPLICABLE' | 'EXCLUIR' | 'BLOQUEAR' | 'UNDEFINED' | null;
+  holidaysInRange: CalendarRangeHoliday[];
+  blockingActiveRequest: VacationRequestActiveBlock | null;
+  warnings: string[];
+  valid: boolean;
+  errors: VacationRequestPreviewIssue[];
+}
+
+export interface VacationRequestAttachmentContent {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  sha256: string;
+  content: Uint8Array;
 }
 
 export interface VacationDecisionInput {

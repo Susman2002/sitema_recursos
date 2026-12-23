@@ -1,0 +1,161 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Mis solicitudes y bandejas</h2>
+      <p class="muted">
+        Borradores propios, boletas enviadas e historial. Al enviar una boleta pasa a ELABORADO y se
+        bloquea su edición y eliminación por el funcionario.
+      </p>
+    </div>
+    <div class="actions">
+      <a class="action-link" routerLink="/solicitudes">Saldos y reglas</a>
+      @if (canWrite()) {
+        <a class="action-link" routerLink="/solicitudes/nueva">Nueva boleta</a>
+      }
+    </div>
+  </div>
+
+  @if (activeBlocks().length > 0) {
+    <div class="notice" role="status">
+      <strong>Boletas activas que bloquean nuevas solicitudes del mismo tipo:</strong>
+      <ul>
+        @for (block of activeBlocks(); track block.requestId) {
+          <li>
+            {{ typeLabels[block.vacationType] }} — estado {{ statusLabels[block.status] }}
+            @if (block.startDate) {
+              — {{ block.startDate }}{{ block.endDate && block.endDate !== block.startDate ? ' a ' + block.endDate : '' }}
+            }
+            — <a class="action-link" [routerLink]="['/solicitudes', block.requestId]">Ver boleta</a>
+          </li>
+        }
+      </ul>
+    </div>
+  }
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  <div class="tabs" role="tablist" aria-label="Bandejas de solicitudes">
+    @for (tab of tabs(); track tab.id) {
+      <button
+        type="button"
+        class="tabs__tab"
+        role="tab"
+        [class.active]="activeTab() === tab.id"
+        [attr.aria-selected]="activeTab() === tab.id"
+        (click)="activeTab.set(tab.id)"
+      >
+        {{ tab.label }} ({{ tabCount(tab.id) }})
+      </button>
+    }
+  </div>
+
+  @if (loading()) {
+    <p class="empty-state">Cargando solicitudes…</p>
+  } @else if (visibleRequests().length === 0) {
+    <p class="empty-state">No hay solicitudes en esta bandeja.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            @if (showEmployeeColumn()) {
+              <th>Funcionario</th>
+            }
+            <th>Tipo</th>
+            <th>Fechas</th>
+            <th>Cantidad</th>
+            <th>Estado</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (request of visibleRequests(); track request.id) {
+            <tr>
+              @if (showEmployeeColumn()) {
+                <td>{{ request.institutionalId }} — {{ request.employeeName }}</td>
+              }
+              <td>
+                {{ typeLabels[request.vacationType] }}
+                @if (request.portion) {
+                  <div class="muted">{{ portionLabels[request.portion] }}</div>
+                }
+                @if (request.modality) {
+                  <div class="muted">
+                    Modalidad {{ request.modality }}
+                    @if (request.dayMoment) {
+                      · {{ momentLabels[request.dayMoment] }}
+                    }
+                  </div>
+                }
+              </td>
+              <td>{{ requestDatesLabel(request) }}</td>
+              <td>{{ requestQuantityLabel(request) }}</td>
+              <td>
+                <p-tag
+                  [value]="statusLabels[request.status]"
+                  [severity]="statusSeverity[request.status]"
+                />
+                @if (isOwn(request) && (request.status === 'ELABORADO' || request.status === 'APROBADO')) {
+                  <div class="muted">
+                    {{ request.status === 'ELABORADO' ? 'Enviada' : 'Aprobada' }}: edición y
+                    eliminación bloqueadas.
+                  </div>
+                }
+              </td>
+              <td>
+                <div class="actions">
+                  <a class="action-link" [routerLink]="['/solicitudes', request.id]">Ver</a>
+                  @if (canEditDraft(request)) {
+                    <a class="action-link" [routerLink]="['/solicitudes', request.id, 'editar']">Editar</a>
+                    <button type="button" class="link-button danger" (click)="openDelete(request)">
+                      Eliminar
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-dialog
+  header="Eliminar borrador"
+  [visible]="deleteDialogVisible()"
+  (visibleChange)="deleteDialogVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '460px' }"
+>
+  @if (pendingDelete(); as target) {
+    <p>
+      ¿Confirma eliminar el borrador de <strong>{{ typeLabels[target.vacationType] }}</strong>?
+      Esta acción no se puede deshacer; el borrador no tenía número oficial, reserva ni saldo
+      consumido.
+    </p>
+  }
+  @if (deleteError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  <div class="actions">
+    <p-button
+      label="Eliminar borrador"
+      icon="pi pi-trash"
+      severity="danger"
+      [loading]="deleting()"
+      (onClick)="confirmDelete()"
+    />
+    <p-button
+      label="Cancelar"
+      severity="secondary"
+      [text]="true"
+      (onClick)="deleteDialogVisible.set(false)"
+    />
+  </div>
+</p-dialog>
