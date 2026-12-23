@@ -1,4 +1,4 @@
-# Documentación de la API (Etapa 3)
+# Documentación de la API (Etapa 4)
 
 Todos los endpoints responden JSON con el formato de error uniforme
 `{ "error": { "code": "...", "message": "..." } }`. Los contratos TypeScript viven en
@@ -15,6 +15,8 @@ Todos los endpoints responden JSON con el formato de error uniforme
 | CAS y reglas de vacaciones | `/api/employees/:id/cas-records`, `/api/vacation-rules` | [`cas-vacation-rules.md`](./cas-vacation-rules.md) |
 | Calendario y feriados | `/api/calendar` | [`calendar.md`](./calendar.md) |
 | Saldos iniciales | `/api/initial-balances` | [`initial-balances.md`](./initial-balances.md) |
+| Saldos, libro de movimientos y cierre anual | `/api/vacation-balances` | [`vacation-balances.md`](./vacation-balances.md) |
+| Solicitudes de vacaciones | `/api/vacation-requests` | [`vacation-requests.md`](./vacation-requests.md) |
 | Auditoría | `/api/audit-logs` | [`audit.md`](./audit.md) |
 
 ## Autenticación
@@ -46,8 +48,17 @@ Todos los endpoints responden JSON con el formato de error uniforme
 | Calendario escritura (`calendar.write`) | ✓ | ✓ | — | — |
 | Saldos iniciales lectura/conciliación (`initial-balances.read`) | ✓ | ✓ | — | — |
 | Saldos iniciales carga/commit (`initial-balances.write`) | ✓ | ✓ | — | — |
+| Saldos de vacaciones lectura (`vacation-balances.read`) | ✓ | ✓ | ✓ (propio y subordinados) | ✓ (propio) |
+| Ajustes de saldo (`vacation-balances.adjust`) | ✓ | ✓ | — | — |
+| Cierre anual y arrastre (`vacation-balances.carryover`) | ✓ | ✓ | — | — |
+| Solicitudes propias (`vacation-requests.write`) | ✓ | ✓ | ✓ | ✓ |
+| Aprobar/rechazar solicitudes (`vacation-requests.approve`) | ✓ (subordinados) | — | ✓ (subordinados) | — |
+| Consolidar/rechazar RR. HH. (`vacation-requests.consolidate`) | ✓ | ✓ | — | — |
 | Ficha propia (`/api/employees/me`, `/:id` propio) | ✓ | ✓ | ✓ | ✓ |
 | Cambio de contraseña propia | ✓ | ✓ | ✓ | ✓ |
 
 La autorización se valida siempre en el backend; los guards y la navegación de Angular son
-solo experiencia de usuario.
+solo experiencia de usuario. Los permisos de aprobación además exigen relación vigente de
+superior inmediato (`employee_supervisors`) y nunca permiten autoaprobación. Las etapas 4
+implementan el motor backend (saldos, reservas y transiciones); las pantallas de solicitudes y
+saldo del funcionario corresponden a la Etapa 5.

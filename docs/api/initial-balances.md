@@ -44,15 +44,16 @@
 ### Previsualización (`POST /preview`)
 
 - No modifica la base de datos.
-- Valida estructura, montos, funcionario existente y ausencia de saldo inicial previo para la misma gestión. Devuelve `rows[]` con `valid` y `errors[]` con `{ rowIndex, institutionalId, field, code, message }`.
-- Códigos de error por fila: `INVALID_ROW`, `INSTITUTIONAL_ID_REQUIRED`, `INVALID_INSTITUTIONAL_ID`, `BALANCE_REQUIRED`, `INVALID_BALANCE`, `CARRIED_OVER_REQUIRED`, `INVALID_CARRIED_OVER`, `CARRIED_EXCEEDS_BALANCE`, `EVIDENCE_REQUIRED`, `INVALID_NOTES`, `DUPLICATE_INSTITUTIONAL_ID`, `EMPLOYEE_NOT_FOUND`, `INITIAL_BALANCE_EXISTS`.
+- Valida estructura, montos, funcionario existente, ausencia de saldo inicial previo para la misma gestión y ausencia de arrastre por cierre en la gestión destino para el funcionario. Devuelve `rows[]` con `valid` y `errors[]` con `{ rowIndex, institutionalId, field, code, message }`.
+- Códigos de error por fila: `INVALID_ROW`, `INSTITUTIONAL_ID_REQUIRED`, `INVALID_INSTITUTIONAL_ID`, `BALANCE_REQUIRED`, `INVALID_BALANCE`, `CARRIED_OVER_REQUIRED`, `INVALID_CARRIED_OVER`, `CARRIED_EXCEEDS_BALANCE`, `EVIDENCE_REQUIRED`, `INVALID_NOTES`, `DUPLICATE_INSTITUTIONAL_ID`, `EMPLOYEE_NOT_FOUND`, `INITIAL_BALANCE_EXISTS`, `YEAR_CARRYOVER_EXISTS` (ya existe un movimiento `ARRASTRE` de cierre para el funcionario en esa gestión).
 - Incluye totales `totalBalanceDays`, `totalCarriedOverDays`, `computedNewDays` y advertencia del formato provisional.
 
 ### Confirmación atómica (`POST /commit`)
 
-- Toma un `pg_advisory_xact_lock` por gestión y ejecuta todo dentro de una única transacción PostgreSQL.
+- Toma un `pg_advisory_xact_lock` por gestión, el lock global de cierre anual (`vacation_year_closure`) y ejecuta todo dentro de una única transacción PostgreSQL.
+- Si la gestión ya está cerrada (`vacation_year_closures.from_year = year`), responde `409 YEAR_CLOSED` sin modificar nada.
 - Vuelve a validar contra la base; si existe cualquier error responde `422 INITIAL_BALANCE_INVALID` y **no inserta ni modifica nada**.
-- Si todo es válido: crea la cabecera `initial_balance_imports`, inserta un `vacation_initial_balances` por fila y registra los movimientos del libro `vacation_ledger`:
+- Si todo es válido: crea la cabecera `initial_balance_imports`, inserta un `vacation_initial_balances` por fila y registra los movimientos del libro `vacation_ledger` con claves idempotentes determinísticas (`initial_balance:<importId>:<employeeId>:SALDO_INICIAL` y `...:ARRASTRE_INICIAL`):
   - `SALDO_INICIAL` por `balanceDays - carriedOverDays` (se registra también en 0 si ambos son 0).
   - `ARRASTRE_INICIAL` por `carriedOverDays` cuando es mayor que 0.
 - Duplicado en carrera para la misma gestión/funcionario: `409 INITIAL_BALANCE_EXISTS`.
@@ -67,5 +68,5 @@
 ## 3. Semillas y alcance
 
 - `npm run seed:dev -w api` **no precarga saldos iniciales**; solo datos demo de horarios, asignaciones, CAS y calendario.
-- Esta fase no implementa devengamiento, consumos ni reservas de boletas (Etapas 4–5).
-- Errores comunes: `400 VALIDATION_ERROR` / `AUTHORIZATION_REQUIRED`, `401 TOKEN_*`, `403 FORBIDDEN`, `409 INITIAL_BALANCE_EXISTS`, `422 INITIAL_BALANCE_INVALID`.
+- Esta fase implementa la carga de saldos; el cálculo de disponibilidad, devengamiento, reservas y consumos de boletas se documenta en [`vacation-balances.md`](./vacation-balances.md) y [`vacation-requests.md`](./vacation-requests.md) (Etapa 4).
+- Errores comunes: `400 VALIDATION_ERROR` / `AUTHORIZATION_REQUIRED`, `401 TOKEN_*`, `403 FORBIDDEN`, `409 INITIAL_BALANCE_EXISTS` / `YEAR_CLOSED`, `422 INITIAL_BALANCE_INVALID`.

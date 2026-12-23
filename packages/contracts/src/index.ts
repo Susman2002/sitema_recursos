@@ -47,7 +47,13 @@ export type PermissionCode =
   | 'calendar.read'
   | 'calendar.write'
   | 'initial-balances.read'
-  | 'initial-balances.write';
+  | 'initial-balances.write'
+  | 'vacation-balances.read'
+  | 'vacation-balances.adjust'
+  | 'vacation-balances.carryover'
+  | 'vacation-requests.write'
+  | 'vacation-requests.approve'
+  | 'vacation-requests.consolidate';
 
 export interface RoleSummary {
   id: string;
@@ -743,4 +749,232 @@ export interface InitialBalanceReconciliation {
   imports: InitialBalanceImportSummary[];
   rows: InitialBalanceReconciliationRow[];
   warnings: string[];
+}
+
+/* -------------------------------------------------------------------------- */
+/* Etapa 4: motor de saldos, devengamiento, reservas y solicitudes de vacación */
+/* -------------------------------------------------------------------------- */
+
+export type VacationLedgerMovementType =
+  | 'SALDO_INICIAL'
+  | 'ARRASTRE_INICIAL'
+  | 'ARRASTRE'
+  | 'DEVENGAMIENTO'
+  | 'RESERVA'
+  | 'LIBERACION_RESERVA'
+  | 'CONSOLIDACION'
+  | 'AJUSTE';
+
+export const VACATION_LEDGER_MOVEMENT_TYPES: readonly VacationLedgerMovementType[] = [
+  'SALDO_INICIAL',
+  'ARRASTRE_INICIAL',
+  'ARRASTRE',
+  'DEVENGAMIENTO',
+  'RESERVA',
+  'LIBERACION_RESERVA',
+  'CONSOLIDACION',
+  'AJUSTE',
+];
+
+export type VacationRequestType = 'VACACION_A_CUENTA' | 'VACACION_PROGRAMADA';
+
+export const VACATION_REQUEST_TYPES: readonly VacationRequestType[] = [
+  'VACACION_A_CUENTA',
+  'VACACION_PROGRAMADA',
+];
+
+export type VacationRequestStatus =
+  | 'BORRADOR'
+  | 'ELABORADO'
+  | 'APROBADO'
+  | 'RECHAZADO'
+  | 'CONSOLIDADO'
+  | 'RECHAZADO_RRHH';
+
+export const VACATION_REQUEST_STATUSES: readonly VacationRequestStatus[] = [
+  'BORRADOR',
+  'ELABORADO',
+  'APROBADO',
+  'RECHAZADO',
+  'CONSOLIDADO',
+  'RECHAZADO_RRHH',
+];
+
+export const VACATION_A_CUENTA_ANNUAL_LIMIT_DAYS = '5' as const;
+
+export type VacationReservationStatus = 'ACTIVA' | 'LIBERADA' | 'CONSUMIDA';
+
+export type ReprogrammingObligationStatus = 'PENDIENTE' | 'CUMPLIDA' | 'ANULADA';
+
+export interface VacationBalanceSummary {
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  asOfDate: string;
+  recognizedDays: string;
+  reservedDays: string;
+  consumedDays: string;
+  availableDays: string;
+  futureAccrualDays: string;
+  accrualEngineEnabled: boolean;
+  aCuentaUsedDays: string;
+  aCuentaLimitDays: typeof VACATION_A_CUENTA_ANNUAL_LIMIT_DAYS;
+  aCuentaAvailableDays: string;
+  pendingReprogrammingObligations: number;
+  ledgerMovementCount: number;
+  warnings: string[];
+}
+
+export interface VacationLedgerMovement {
+  id: number;
+  employeeId: string;
+  year: number;
+  movementType: VacationLedgerMovementType;
+  amountDays: string;
+  reason: string;
+  effectiveDate: string;
+  occurredAt: string;
+  actorUserId: string;
+  actorName: string | null;
+  referenceType: string | null;
+  referenceId: string | null;
+  idempotencyKey: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface VacationReservation {
+  id: string;
+  requestId: string;
+  employeeId: string;
+  year: number;
+  reservedDays: string;
+  status: VacationReservationStatus;
+  createdAt: string;
+  createdBy: string;
+  releasedAt: string | null;
+  releasedBy: string | null;
+  releaseReason: string | null;
+  consumedAt: string | null;
+  consumedBy: string | null;
+}
+
+export interface VacationReprogrammingObligation {
+  id: string;
+  requestId: string;
+  reservationId: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  days: string;
+  origin: 'VACACION_A_CUENTA';
+  status: ReprogrammingObligationStatus;
+  createdAt: string;
+  createdBy: string;
+  resolvedAt: string | null;
+  resolvedBy: string | null;
+}
+
+export interface VacationRequest {
+  id: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  vacationType: VacationRequestType;
+  year: number;
+  days: string;
+  justification: string;
+  status: VacationRequestStatus;
+  createdAt: string;
+  createdBy: string;
+  updatedAt: string;
+  submittedAt: string | null;
+  supervisorDecisionAt: string | null;
+  supervisorDecisionBy: string | null;
+  supervisorDecisionByName: string | null;
+  supervisorDecisionReason: string | null;
+  rrhhDecisionAt: string | null;
+  rrhhDecisionBy: string | null;
+  rrhhDecisionByName: string | null;
+  rrhhDecisionReason: string | null;
+  reservation: VacationReservation | null;
+  reprogrammingObligation: VacationReprogrammingObligation | null;
+}
+
+export interface CreateVacationRequestInput {
+  employeeId?: string;
+  vacationType: VacationRequestType;
+  year: number;
+  days: string | number;
+  justification: string;
+}
+
+export interface UpdateVacationRequestInput {
+  vacationType?: VacationRequestType;
+  year?: number;
+  days?: string | number;
+  justification?: string;
+}
+
+export interface VacationDecisionInput {
+  reason?: string | null;
+}
+
+export interface VacationBalanceAdjustmentInput {
+  employeeId: string;
+  year: number;
+  days: string | number;
+  reason: string;
+  reference: string;
+  effectiveDate?: string;
+  idempotencyKey?: string;
+}
+
+export interface VacationBalanceAdjustment {
+  id: string;
+  employeeId: string;
+  year: number;
+  days: string;
+  reason: string;
+  reference: string;
+  effectiveDate: string;
+  idempotencyKey: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface VacationBalanceAdjustmentResult {
+  adjustment: VacationBalanceAdjustment;
+  movement: VacationLedgerMovement;
+  balanceAfter: VacationBalanceSummary;
+  idempotent: boolean;
+}
+
+export interface CreateVacationYearClosureInput {
+  fromYear: number;
+  toYear: number;
+}
+
+export interface VacationYearClosureRow {
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  availableDays: string;
+  carriedDays: string;
+  outMovementId: number | null;
+  inMovementId: number | null;
+}
+
+export interface VacationYearClosure {
+  id: string;
+  fromYear: number;
+  toYear: number;
+  closedBy: string;
+  closedByName: string | null;
+  closedAt: string;
+  employeeCount: number;
+  totalCarriedDays: string;
+  rows: VacationYearClosureRow[];
+  reused: boolean;
 }

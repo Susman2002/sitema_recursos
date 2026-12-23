@@ -6,6 +6,8 @@ import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { createAuditRouter } from './modules/audit/audit.routes.js';
 import { createInitialBalancesRouter } from './modules/balances/initial-balances.routes.js';
+import { createVacationBalancesRouter } from './modules/balances/vacation-balances.routes.js';
+import { createVacationRequestsRouter } from './modules/balances/vacation-requests.routes.js';
 import { createCalendarRouter } from './modules/calendar/calendar.routes.js';
 import { createDepartmentsRouter } from './modules/organization/departments.routes.js';
 import { createEmployeesRouter } from './modules/organization/employees.routes.js';
@@ -66,6 +68,8 @@ export function createApp(deps: AppDependencies): Express {
     app.use('/api/vacation-rules', createVacationRulesRouter(pool, authenticate));
     app.use('/api/calendar', createCalendarRouter(pool, authenticate));
     app.use('/api/initial-balances', createInitialBalancesRouter(pool, authenticate));
+    app.use('/api/vacation-balances', createVacationBalancesRouter(pool, authenticate));
+    app.use('/api/vacation-requests', createVacationRequestsRouter(pool, authenticate));
     app.use('/api/audit-logs', createAuditRouter(pool, authenticate));
   } else {
     const prefixes = [
@@ -77,6 +81,8 @@ export function createApp(deps: AppDependencies): Express {
       '/api/vacation-rules',
       '/api/calendar',
       '/api/initial-balances',
+      '/api/vacation-balances',
+      '/api/vacation-requests',
       '/api/audit-logs',
     ];
     for (const prefix of prefixes) {

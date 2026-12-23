@@ -27,6 +27,7 @@ import {
   requiredString,
 } from '../../shared/validation.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { assertYearOpen } from './vacation-balances.service.js';
 
 const AMOUNT_SCALE = 6;
 const MAX_AMOUNT = '9999999999.999999';
@@ -397,6 +398,10 @@ export class InitialBalancesService {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `initial_balance_import:${payload.year}`,
       ]);
+      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        'vacation_year_closure',
+      ]);
+      await assertYearOpen(client, payload.year);
       const validated = await this.validateWithDb(client, payload);
       if (!validated.preview.valid) {
         throw new AppError(
@@ -472,9 +477,9 @@ export class InitialBalancesService {
             `INSERT INTO vacation_ledger (
                employee_id, calendar_year, movement_type, source_import_id,
                reference_type, reference_id, amount_days, description,
-               effective_date, created_by, metadata
+               effective_date, created_by, metadata, idempotency_key
              )
-             VALUES ($1, $2, 'SALDO_INICIAL', $3, 'INITIAL_BALANCE_IMPORT', $3, $4, $5, $6, $7, $8::jsonb)`,
+             VALUES ($1, $2, 'SALDO_INICIAL', $3, 'INITIAL_BALANCE_IMPORT', $3, $4, $5, $6, $7, $8::jsonb, $9)`,
             [
               row.employeeId,
               payload.year,
@@ -484,6 +489,7 @@ export class InitialBalancesService {
               effectiveDate,
               actorUserId,
               metadata,
+              `initial_balance:${importId}:${row.employeeId}:SALDO_INICIAL`,
             ],
           );
         }
@@ -492,9 +498,9 @@ export class InitialBalancesService {
             `INSERT INTO vacation_ledger (
                employee_id, calendar_year, movement_type, source_import_id,
                reference_type, reference_id, amount_days, description,
-               effective_date, created_by, metadata
+               effective_date, created_by, metadata, idempotency_key
              )
-             VALUES ($1, $2, 'ARRASTRE_INICIAL', $3, 'INITIAL_BALANCE_IMPORT', $3, $4, $5, $6, $7, $8::jsonb)`,
+             VALUES ($1, $2, 'ARRASTRE_INICIAL', $3, 'INITIAL_BALANCE_IMPORT', $3, $4, $5, $6, $7, $8::jsonb, $9)`,
             [
               row.employeeId,
               payload.year,
@@ -504,6 +510,7 @@ export class InitialBalancesService {
               effectiveDate,
               actorUserId,
               metadata,
+              `initial_balance:${importId}:${row.employeeId}:ARRASTRE_INICIAL`,
             ],
           );
         }
@@ -713,6 +720,7 @@ export class InitialBalancesService {
     }
 
     const existingMap = new Map<string, string>();
+    const carryoverSet = new Set<string>();
     const employeeIds = [...employeeMap.values()].map((employee) => employee.id);
     if (employeeIds.length > 0) {
       const existing = await db.query<{ employee_id: string; import_id: string }>(
@@ -723,6 +731,17 @@ export class InitialBalancesService {
       );
       for (const row of existing.rows) {
         existingMap.set(row.employee_id, row.import_id);
+      }
+      const carryover = await db.query<{ employee_id: string }>(
+        `SELECT DISTINCT employee_id
+         FROM vacation_ledger
+         WHERE calendar_year = $1
+           AND movement_type = 'ARRASTRE'
+           AND employee_id = ANY($2::uuid[])`,
+        [payload.year, employeeIds],
+      );
+      for (const row of carryover.rows) {
+        carryoverSet.add(row.employee_id);
       }
     }
 
@@ -752,6 +771,15 @@ export class InitialBalancesService {
             field: 'institutionalId',
             code: 'INITIAL_BALANCE_EXISTS',
             message: `El funcionario ${row.institutionalId} ya tiene saldo inicial en la gestión ${payload.year}`,
+          });
+        }
+        if (carryoverSet.has(employee.id)) {
+          rowIssues.push({
+            rowIndex: row.rowIndex,
+            institutionalId: row.institutionalId,
+            field: 'institutionalId',
+            code: 'YEAR_CARRYOVER_EXISTS',
+            message: `El funcionario ${row.institutionalId} ya tiene saldo arrastrado por cierre de gestión en la gestión ${payload.year}`,
           });
         }
       }

@@ -2,7 +2,7 @@
 
 **Estados:** `CONFIRMADA` (regla aprobada), `CONFIGURABLE` (parámetro administrable), `PENDIENTE_RRHH` (no se implementa como norma definitiva).
 **Fuentes:** `AGENTS.md` (prevalece) y `PLAN_DESARROLLO_AGENTES_IA.md` v1.1.
-**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapas 2 y 3 en [`Etapa2.md`](../../Etapa2.md) y [`Etapa3.md`](../../Etapa3.md).
+**Módulos:** API (`apps/api`) y Web (`apps/web`). Implementación de Etapas 2, 3 y 4 en [`Etapa2.md`](../../Etapa2.md), [`Etapa3.md`](../../Etapa3.md) y [`Etapa4.md`](../../Etapa4.md).
 
 ## Requisitos funcionales y reglas de negocio
 
@@ -67,7 +67,7 @@
 | 1 (completada) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
 | 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
 | 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación, políticas `EXCLUIR`/`BLOQUEAR`/`null` |
-| 4 | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas | Concurrencia PostgreSQL, idempotencia |
+| 4 (completada) | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas, transiciones, límites, ajustes y cierre anual | Integración PostgreSQL (12 subtests), unitarias (5), concurrencia e idempotencia |
 | 5 | RF-007..010, RN-009, RN-015..017 | Boletas de los cuatro tipos | Unitarias por tipo, límites y bloqueos |
 | 6 | RN-012..014, RF-011 | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
 | 7 | RN-021..022, RF-012 | Correlativo, QR, adjuntos, notificaciones | Concurrencia, privacidad, archivos |
@@ -125,3 +125,33 @@ RR. HH. **no** se resolvieron por inferencia: quedaron configurables, bloqueadas
 reprogramaciones, correlativos, QR, adjuntos y reportes de asistencia. El simulador no genera
 saldos definitivos. Los pendientes #1, #2, #6 y #10 permanecen abiertos y documentados en
 [`pendientes-rrhh.md`](./pendientes-rrhh.md).
+
+## Avance de implementación — Etapa 4 (22/12/2026)
+
+Alcance implementado y verificado en `Etapa4.md` (rama `etapa-4`), migración
+`0004_etapa4_motor_saldos.sql` aplicada en `rrhh_sistema_dev`. Las reglas pendientes de RR. HH.
+**no** se resolvieron por inferencia: el motor de devengamiento sigue desactivado, la política de
+feriados en rangos sigue `NULL` y el formato histórico sigue provisional. No se agregaron
+pantallas web (las pantallas de solicitudes y saldo del funcionario corresponden a Etapa 5).
+
+| Requisito / regla | Estado en Etapa 4 | Evidencia |
+| --- | --- | --- |
+| RN-004 No conceder días futuros; conservar arrastre; libro auditable | Implementado | `GET /api/vacation-balances/employees/:id/summary` reconstruye reconocido, reservado, consumido y disponible desde `vacation_ledger`; `DEVENGAMIENTO` con fecha efectiva futura se separa en `futureAccrualDays` y nunca suma al disponible; cierre anual `POST /year-closures` genera `ARRASTRE` de salida/entrada |
+| RN-003 Devengamiento diario L–V; condiciones definidas por RRHH | `PENDIENTE_RRHH`; motor desactivado | `accrual_engine_enabled = false`; no existe generador automático ni endpoint que cree `DEVENGAMIENTO`; el cálculo solo considera movimientos ya registrados con fecha efectiva no futura; tasa, tope y redondeo siguen pendientes (#2) |
+| RN-018 Reserva desde `ELABORADO`, activa en `APROBADO`; liberación única al rechazar; consolidación sin doble descuento | Implementado | `POST /api/vacation-requests` (`BORRADOR` sin reserva), `/:id/submit` (reserva atómica + `RESERVA`), `/:id/approve`, `/:id/reject` y `/:id/reject-rrhh` (`LIBERACION_RESERVA` única), `/:id/consolidate` (`RESERVA`→`CONSUMIDA` + `LIBERACION_RESERVA` + `CONSOLIDACION` en una transacción); pruebas de idempotencia y transición repetida |
+| RN-019 Sin saldo negativo; disponibilidad descuenta reservas y consumos de cualquier tipo; devengamiento futuro no disponible | Implementado | Cálculo decimal (`NUMERIC(16,6)`/`BigInt`) con `availableDays = recognizedDays - reservedDays - consumedDays`; envío rechaza `422 INSUFFICIENT_VACATION_BALANCE`; pruebas de reservas simultáneas de varios tipos y gestión cerrada |
+| RN-020 Libro de movimientos auditable con actor, fecha, motivo, referencia, tipo e idempotencia | Implementado | `vacation_ledger` extendido con `idempotency_key UNIQUE`, 8 tipos, referencias e índice único parcial por solicitud; `GET /employees/:id/movements`; ajustes `POST /adjustments` (`BALANCE_ADJUSTMENT`) idempotentes y auditados |
+| RN-016/RN-017 Base de bloqueo de boleta activa por tipo | Implementado el control backend de Etapa 4 | Índice único parcial `vacation_requests_active_type_unique` (`ELABORADO`/`APROBADO`) y `409 ACTIVE_REQUEST_OF_TYPE_EXISTS`; sin correlativo ni QR todavía (Etapa 7) |
+| RF-009 Vacación a cuenta: máximo 5 días por gestión, solo saldo disponible, justificación | Implementado el límite y la reserva en Etapa 4 | `422 A_CUENTA_ANNUAL_LIMIT_EXCEEDED` (cuenta `ELABORADO`/`APROBADO`/`CONSOLIDADO`); justificación obligatoria 3–1000; anticipación de 24 h y fechas/rango quedan para Etapa 5 |
+| RN-010 Obligación de reprogramación por vacación a cuenta | Implementado el registro base | `vacation_reprogramming_obligations` en `PENDIENTE` al enviar la solicitud, `ANULADA` al rechazar; el flujo de reprogramación directo a RR. HH. corresponde a etapa posterior (#8) |
+| RF-013 Auditoría de acciones sensibles | Implementado | Acciones `vacation_balance.adjustment.create`, `vacation_year.close`, `vacation_request.create/update/delete/submit/approve/reject/consolidate/reject_rrhh`; sin contraseñas, tokens ni CI |
+| RNF-002 `NUMERIC/DECIMAL` para saldos y tasas | Implementado | Límite `NUMERIC(16,6)` en libro, reservas, obligaciones y ajustes; aritmética escalada en `vacation-balance-calculator.ts`; sin `float/real` |
+| RNF-003 Migraciones versionadas | Implementado | `0004_etapa4_motor_saldos.sql` aplicada y verificada en `rrhh_sistema_dev` |
+| RNF-004 Stack obligatorio | Implementado | Express 5 + TypeScript y PostgreSQL 17; sin dependencias nuevas |
+| RNF-005 Entorno local nativo | Implementado | Sin Docker ni contenedores |
+
+**Fuera de alcance de Etapa 4:** pantallas web nuevas, fechas/rango de solicitudes, calendario y
+feriados aplicados a solicitudes, anticipación de 24 h, correlativos, QR, adjuntos, rechazo
+automático por plazo (#4), suplencias/delegaciones (#5), flujo de reprogramación (#8), reportes
+administrativos y control de asistencia. Los pendientes #1, #2, #3, #10 y el resto siguen abiertos
+en [`pendientes-rrhh.md`](./pendientes-rrhh.md).
