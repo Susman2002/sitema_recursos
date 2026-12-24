@@ -44,6 +44,8 @@ export class RequestListPage implements OnInit {
   protected readonly requestQuantityLabel = requestQuantityLabel;
 
   protected readonly requests = signal<VacationRequest[]>([]);
+  protected readonly approverInbox = signal<VacationRequest[]>([]);
+  protected readonly rrhhInbox = signal<VacationRequest[]>([]);
   protected readonly activeBlocks = signal<VacationRequestActiveBlock[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -88,10 +90,23 @@ export class RequestListPage implements OnInit {
     this.error.set(null);
     const own = this.auth.user()?.employeeId ?? null;
     const activeBlocks$ = own ? this.api.getActiveBlocks(own) : of([]);
-    forkJoin({ requests: this.api.list(), activeBlocks: activeBlocks$ }).subscribe({
-      next: ({ requests, activeBlocks }) => {
+    const approverInbox$ = this.auth.hasPermission('vacation-requests.approve')
+      ? this.api.getApproverInbox()
+      : of([]);
+    const rrhhInbox$ = this.auth.hasPermission('vacation-requests.consolidate')
+      ? this.api.getRrhhInbox()
+      : of([]);
+    forkJoin({
+      requests: this.api.list(),
+      activeBlocks: activeBlocks$,
+      approverInbox: approverInbox$,
+      rrhhInbox: rrhhInbox$,
+    }).subscribe({
+      next: ({ requests, activeBlocks, approverInbox, rrhhInbox }) => {
         this.requests.set(requests);
         this.activeBlocks.set(activeBlocks);
+        this.approverInbox.set(approverInbox);
+        this.rrhhInbox.set(rrhhInbox);
         this.loading.set(false);
       },
       error: (error: unknown) => {
@@ -144,11 +159,9 @@ export class RequestListPage implements OnInit {
               request.status === 'RECHAZADO_RRHH'),
         );
       case 'aprobar':
-        return this.requests().filter(
-          (request) => request.status === 'ELABORADO' && request.employeeId !== own,
-        );
+        return this.approverInbox().filter((request) => request.employeeId !== own);
       case 'rrhh':
-        return this.requests().filter((request) => request.status === 'APROBADO');
+        return this.rrhhInbox();
       default:
         return [];
     }

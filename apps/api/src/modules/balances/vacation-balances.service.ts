@@ -71,8 +71,9 @@ interface MovementRow {
   description: string;
   effective_date: string;
   occurred_at: Date;
-  created_by: string;
+  created_by: string | null;
   actor_name: string | null;
+  actor_kind: 'USUARIO' | 'SISTEMA';
   reference_type: string | null;
   reference_id: string | null;
   idempotency_key: string;
@@ -141,6 +142,7 @@ const MOVEMENT_SELECT = `
     l.occurred_at,
     l.created_by,
     u.first_name || ' ' || u.last_name AS actor_name,
+    l.actor_kind,
     l.reference_type,
     l.reference_id,
     l.idempotency_key,
@@ -264,6 +266,7 @@ function mapMovement(row: MovementRow): VacationLedgerMovement {
     occurredAt: row.occurred_at.toISOString(),
     actorUserId: row.created_by,
     actorName: row.actor_name,
+    actorKind: row.actor_kind,
     referenceType: row.reference_type,
     referenceId: row.reference_id,
     idempotencyKey: row.idempotency_key,
@@ -389,6 +392,19 @@ export async function getAccrualEngineEnabled(db: Db): Promise<boolean> {
     [ACCRUAL_ENGINE_PARAMETER_KEY],
   );
   return row?.value === true;
+}
+
+export async function listMovementsForRequest(
+  db: Db,
+  requestId: string,
+): Promise<VacationLedgerMovement[]> {
+  const result = await db.query<MovementRow>(
+    `${MOVEMENT_SELECT}
+     WHERE l.reference_type = 'VACATION_REQUEST' AND l.reference_id = $1
+     ORDER BY l.occurred_at ASC, l.id ASC`,
+    [requestId],
+  );
+  return result.rows.map(mapMovement);
 }
 
 /** Reconstruye el saldo desde los movimientos del libro para funcionario/gestión. */

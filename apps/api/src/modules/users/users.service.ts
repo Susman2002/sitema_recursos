@@ -281,6 +281,19 @@ export class UsersService {
           ...(active === false ? { sessionsRevoked: true } : {}),
         },
       });
+      if (roles !== undefined) {
+        await recordAudit(client, {
+          actorUserId,
+          action: 'user.roles.update',
+          entityType: 'user',
+          entityId: id,
+          outcome: 'SUCCESS',
+          detail: {
+            previousRoles: current.roles,
+            roles,
+          },
+        });
+      }
     });
 
     return this.getById(id);

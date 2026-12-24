@@ -1,0 +1,351 @@
+<p-card>
+  <div class="toolbar">
+    <div>
+      <h2>Reprogramación de vacaciones</h2>
+      <p class="muted">
+        La solicitud de reprogramación se dirige directamente a RR. HH., sin pasar por el inmediato
+        superior. La programación vigente no se altera mientras exista una solicitud pendiente.
+      </p>
+    </div>
+    <div class="actions">
+      <a class="action-link" routerLink="/solicitudes">Saldos y reglas</a>
+      <a class="action-link" routerLink="/solicitudes/lista">Mis solicitudes</a>
+    </div>
+  </div>
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
+
+  @if (programming(); as current) {
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Funcionario</span>
+        <strong>{{ current.institutionalId }}</strong>
+        <span class="muted">{{ current.employeeName }}</span>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Gestión</span>
+        <strong>{{ current.year }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Programación vigente</span>
+        @if (current.current; as version) {
+          <strong>{{ version.startDate }} a {{ version.endDate }}</strong>
+          <span class="muted">
+            Versión {{ version.versionNumber }} · {{ version.source }}
+          </span>
+        } @else {
+          <strong>Sin versiones aprobadas</strong>
+          <span class="muted">La primera aprobación registrará la versión inicial.</span>
+        }
+      </div>
+    </div>
+    @if (current.versions.length > 0) {
+      <h3 class="section-title">Historial de versiones de programación</h3>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Versión</th>
+              <th>Fechas</th>
+              <th>Origen</th>
+              <th>Registrada</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (version of current.versions; track version.id) {
+              <tr>
+                <td>v{{ version.versionNumber }}</td>
+                <td>{{ version.startDate }} a {{ version.endDate }}</td>
+                <td>{{ version.source }}</td>
+                <td>{{ version.createdAt.slice(0, 10) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  }
+</p-card>
+
+@if (canWrite()) {
+  <p-card>
+    <h3>Nueva solicitud de reprogramación</h3>
+    <p class="muted">
+      Registre la programación actual y la propuesta nueva, indique el motivo y, si corresponde,
+      vincule la boleta de vacación a cuenta con obligación pendiente. RR. HH. revisará la solicitud.
+    </p>
+    @if (formError(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+    }
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="field">
+          <label for="reprog-year">Gestión</label>
+          <input
+            pInputText
+            id="reprog-year"
+            type="number"
+            min="2000"
+            max="2200"
+            [value]="year()"
+            (input)="onYearInput($event)"
+            (change)="onYearChange()"
+          />
+        </div>
+        <div class="field">
+          <label for="reprog-related">Boleta de vacación a cuenta (opcional)</label>
+          <select
+            id="reprog-related"
+            [value]="relatedRequestId()"
+            (change)="relatedRequestId.set(($any($event.target)).value)"
+          >
+            <option value="">Sin vincular</option>
+            @for (request of pendingObligationRequests(); track request.id) {
+              <option [value]="request.id">
+                {{ typeLabels[request.vacationType] }} ·
+                {{ request.startDate ?? 'sin fecha' }}{{ request.endDate && request.endDate !== request.startDate ? ' a ' + request.endDate : '' }}
+                · {{ request.days }} día(s)
+              </option>
+            }
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="reprog-current-start">Programación actual: inicio</label>
+          <input
+            pInputText
+            id="reprog-current-start"
+            type="date"
+            [value]="currentStartDate()"
+            (input)="currentStartDate.set(($any($event.target)).value)"
+          />
+        </div>
+        <div class="field">
+          <label for="reprog-current-end">Programación actual: fin</label>
+          <input
+            pInputText
+            id="reprog-current-end"
+            type="date"
+            [value]="currentEndDate()"
+            (input)="currentEndDate.set(($any($event.target)).value)"
+          />
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field">
+          <label for="reprog-new-start">Propuesta nueva: inicio</label>
+          <input
+            pInputText
+            id="reprog-new-start"
+            type="date"
+            [value]="newStartDate()"
+            (input)="newStartDate.set(($any($event.target)).value)"
+          />
+        </div>
+        <div class="field">
+          <label for="reprog-new-end">Propuesta nueva: fin</label>
+          <input
+            pInputText
+            id="reprog-new-end"
+            type="date"
+            [value]="newEndDate()"
+            (input)="newEndDate.set(($any($event.target)).value)"
+          />
+        </div>
+      </div>
+      <div class="field">
+        <label for="reprog-reason">Motivo (obligatorio)</label>
+        <textarea
+          id="reprog-reason"
+          rows="3"
+          maxlength="500"
+          [value]="reason()"
+          (input)="reason.set(($any($event.target)).value)"
+        ></textarea>
+      </div>
+      <div class="actions">
+        <p-button
+          label="Enviar solicitud a RR. HH."
+          icon="pi pi-send"
+          [loading]="saving()"
+          (onClick)="submitCreate()"
+        />
+      </div>
+    </div>
+  </p-card>
+}
+
+<p-card>
+  <h3>
+    @if (canReview()) {
+      Bandeja de RR. HH. — reprogramaciones pendientes
+    } @else {
+      Mis solicitudes de reprogramación
+    }
+  </h3>
+  @if (loading()) {
+    <p class="empty-state">Cargando reprogramaciones…</p>
+  } @else if (canReview()) {
+    @if (pending().length === 0) {
+      <p class="empty-state">No hay reprogramaciones pendientes de revisión.</p>
+    } @else {
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Funcionario</th>
+              <th>Programación actual</th>
+              <th>Propuesta nueva</th>
+              <th>Motivo</th>
+              <th>Boleta vinculada</th>
+              <th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of pending(); track item.id) {
+              <tr>
+                <td>{{ item.institutionalId }} — {{ item.employeeName }}</td>
+                <td>{{ item.currentStartDate }} a {{ item.currentEndDate }}</td>
+                <td>{{ item.newStartDate }} a {{ item.newEndDate }}</td>
+                <td>{{ item.reason }}</td>
+                <td>
+                  @if (item.relatedRequestId) {
+                    {{ item.relatedRequestType ? typeLabels[item.relatedRequestType] : 'Boleta' }}
+                    · {{ item.relatedObligationStatus }}
+                  } @else {
+                    —
+                  }
+                </td>
+                <td>
+                  <div class="actions">
+                    <p-button
+                      label="Aprobar"
+                      icon="pi pi-check"
+                      size="small"
+                      (onClick)="openDecision(item, 'approve')"
+                    />
+                    <p-button
+                      label="Rechazar"
+                      icon="pi pi-times"
+                      size="small"
+                      severity="danger"
+                      (onClick)="openDecision(item, 'reject')"
+                    />
+                  </div>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+
+    <h3 class="section-title">Historial de reprogramaciones</h3>
+  }
+  @if (reprogrammings().length === 0) {
+    <p class="empty-state">No hay reprogramaciones registradas.</p>
+  } @else {
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            @if (canReview()) {
+              <th>Funcionario</th>
+            }
+            <th>Gestión</th>
+            <th>Actual</th>
+            <th>Propuesta</th>
+            <th>Motivo</th>
+            <th>Estado</th>
+            <th>Revisión</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (item of reprogrammings(); track item.id) {
+            <tr>
+              @if (canReview()) {
+                <td>{{ item.institutionalId }} — {{ item.employeeName }}</td>
+              }
+              <td>{{ item.year }}</td>
+              <td>{{ item.currentStartDate }} a {{ item.currentEndDate }}</td>
+              <td>{{ item.newStartDate }} a {{ item.newEndDate }}</td>
+              <td>{{ item.reason }}</td>
+              <td>
+                <p-tag [value]="statusLabels[item.status]" [severity]="statusSeverity[item.status]" />
+              </td>
+              <td>
+                @if (item.reviewedAt) {
+                  {{ item.reviewedByName ?? item.reviewedBy }} · {{ item.reviewedAt.slice(0, 10) }}
+                  @if (item.reviewReason) {
+                    · Motivo: {{ item.reviewReason }}
+                  }
+                  @if (item.appliedVersionNumber) {
+                    · Versión aplicada v{{ item.appliedVersionNumber }}
+                  }
+                } @else {
+                  Pendiente de RR. HH.
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  }
+</p-card>
+
+<p-dialog
+  [header]="decisionTitle()"
+  [visible]="decisionVisible()"
+  (visibleChange)="decisionVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '520px' }"
+>
+  @if (decisionTarget(); as target) {
+    <p>
+      <strong>{{ target.employeeName }}</strong> — reprogramación de
+      {{ target.currentStartDate }} a {{ target.currentEndDate }} hacia
+      {{ target.newStartDate }} a {{ target.newEndDate }}.
+    </p>
+  }
+  <div class="field">
+    <label for="reprog-decision-reason">
+      Motivo
+      @if (decisionAction() === 'reject') {
+        <span class="muted">(obligatorio)</span>
+      } @else {
+        <span class="muted">(opcional)</span>
+      }
+    </label>
+    <textarea
+      id="reprog-decision-reason"
+      rows="3"
+      maxlength="500"
+      [value]="decisionReason()"
+      (input)="onDecisionReasonInput($event)"
+    ></textarea>
+  </div>
+  @if (decisionError(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+  }
+  <div class="actions">
+    <p-button
+      [label]="decisionAction() === 'approve' ? 'Aprobar' : 'Rechazar con motivo'"
+      icon="pi pi-check"
+      [loading]="decisionSubmitting()"
+      (onClick)="confirmDecision()"
+    />
+    <p-button
+      label="Cancelar"
+      severity="secondary"
+      [text]="true"
+      (onClick)="decisionVisible.set(false)"
+    />
+  </div>
+</p-dialog>

@@ -98,11 +98,54 @@ export function createVacationRequestsRouter(
   );
 
   router.get(
+    '/approver-inbox',
+    requirePermission('vacation-requests.approve'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(
+        await service.listApproverInbox(toActor(req), {
+          year: req.query.year,
+          vacationType: req.query.vacationType,
+        }),
+      );
+    }),
+  );
+
+  router.get(
+    '/rrhh-inbox',
+    requirePermission('vacation-requests.consolidate'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(
+        await service.listRrhhInbox(toActor(req), {
+          year: req.query.year,
+          vacationType: req.query.vacationType,
+        }),
+      );
+    }),
+  );
+
+  router.post(
+    '/auto-reject',
+    requirePermission('vacation-requests.consolidate'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(await service.runAutoReject(toActor(req).userId));
+    }),
+  );
+
+  router.get(
     '/:id',
     requirePermission('vacation-balances.read'),
     asyncHandler(async (req, res) => {
       const id = requiredUuid(req.params.id, 'id');
       res.status(200).json(await service.getById(toActor(req), id));
+    }),
+  );
+
+  router.get(
+    '/:id/history',
+    requirePermission('vacation-balances.read'),
+    asyncHandler(async (req, res) => {
+      const id = requiredUuid(req.params.id, 'id');
+      res.status(200).json(await service.getHistory(toActor(req), id));
     }),
   );
 

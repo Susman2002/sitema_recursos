@@ -17,6 +17,7 @@ import type {
   VacationRequest,
   VacationRequestActiveBlock,
   VacationRequestAttachment,
+  VacationRequestHistory,
   VacationRequestPreview,
   VacationRequestRules,
   VacationRequestUsage,
@@ -202,6 +203,31 @@ function requestFixture(overrides: Partial<VacationRequest> = {}): VacationReque
     reservation: null,
     reprogrammingObligation: null,
     attachments: [],
+    ...overrides,
+  };
+}
+
+function historyFixture(overrides: Partial<VacationRequestHistory> = {}): VacationRequestHistory {
+  return {
+    requestId: REQUEST_ID,
+    statusHistory: [
+      {
+        id: 1,
+        requestId: REQUEST_ID,
+        fromStatus: null,
+        toStatus: 'BORRADOR',
+        actorUserId: 'user-1',
+        actorName: 'Usuario Pruebas',
+        actorKind: 'USUARIO',
+        reason: null,
+        changedAt: `${YEAR}-01-10T10:00:00.000Z`,
+        metadata: null,
+      },
+    ],
+    reservation: null,
+    reprogrammingObligation: null,
+    movements: [],
+    balance: balanceFixture(),
     ...overrides,
   };
 }
@@ -455,6 +481,9 @@ describe('Páginas de Etapa 5', () => {
             submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
           }),
         );
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
       httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
       httpMock
         .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
@@ -494,6 +523,9 @@ describe('Páginas de Etapa 5', () => {
       httpMock
         .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
         .flush([]);
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
 
       await fixture.whenStable();
       fixture.detectChanges();
@@ -528,6 +560,9 @@ describe('Páginas de Etapa 5', () => {
             supervisorDecisionBy: 'user-sup',
           }),
         );
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
       httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
       httpMock
         .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
@@ -569,6 +604,9 @@ describe('Páginas de Etapa 5', () => {
       httpMock
         .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
         .flush([]);
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
 
       await fixture.whenStable();
       fixture.detectChanges();

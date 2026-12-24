@@ -6,6 +6,7 @@ import {
   VACATION_DAY_PORTIONS,
   VACATION_REQUEST_STATUSES,
   VACATION_REQUEST_TYPES,
+  type AutoRejectRunResult,
   type CalendarRangeCheck,
   type CalendarRangeHoliday,
   type ReprogrammingObligationStatus,
@@ -17,10 +18,13 @@ import {
   type VacationRequestActiveBlock,
   type VacationRequestAttachment,
   type VacationRequestAttachmentContent,
+  type VacationRequestHistory,
   type VacationRequestPreview,
   type VacationRequestPreviewIssue,
   type VacationRequestRules,
   type VacationRequestStatus,
+  type VacationRequestStatusActorKind,
+  type VacationRequestStatusHistoryEntry,
   type VacationRequestType,
   type VacationRequestUsage,
   type VacationReservation,
@@ -58,9 +62,11 @@ import {
   assertYearOpen,
   computeEmployeeBalance,
   getACuentaUsedDays,
+  listMovementsForRequest,
   lockVacationBalance,
   parsePositiveDays,
   requireYear,
+  VacationBalancesService,
 } from './vacation-balances.service.js';
 import {
   HALF_DAY_PENDING_MESSAGE,
@@ -108,6 +114,7 @@ interface RequestRow {
   rrhh_decision_by: string | null;
   rrhh_decision_by_name: string | null;
   rrhh_decision_reason: string | null;
+  correlativo_anual: string | null;
 }
 
 interface ReservationRow {
@@ -153,6 +160,32 @@ interface AttachmentRow {
   created_by: string;
   created_at: Date;
 }
+
+interface StatusHistoryRow {
+  id: string;
+  request_id: string;
+  from_status: VacationRequestStatus | null;
+  to_status: VacationRequestStatus;
+  actor_user_id: string | null;
+  actor_name: string | null;
+  actor_kind: VacationRequestStatusActorKind;
+  reason: string | null;
+  changed_at: Date;
+  metadata: Record<string, unknown> | null;
+}
+
+interface AutoRejectParameterRow {
+  key: string;
+  value: unknown;
+}
+
+interface AutoRejectSettings {
+  enabled: boolean;
+  timeoutHours: number | null;
+}
+
+export const AUTO_REJECT_ENABLED_PARAMETER_KEY = 'auto_reject_elaborado_enabled';
+export const AUTO_REJECT_TIMEOUT_HOURS_PARAMETER_KEY = 'auto_reject_elaborado_timeout_hours';
 
 interface AttachmentContentRow extends AttachmentRow {
   content: Buffer;
@@ -379,6 +412,98 @@ function mapAttachment(row: AttachmentRow): VacationRequestAttachment {
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by,
   };
+}
+
+function mapStatusHistory(row: StatusHistoryRow): VacationRequestStatusHistoryEntry {
+  return {
+    id: Number(row.id),
+    requestId: row.request_id,
+    fromStatus: row.from_status,
+    toStatus: row.to_status,
+    actorUserId: row.actor_user_id,
+    actorName: row.actor_name,
+    actorKind: row.actor_kind,
+    reason: row.reason,
+    changedAt: row.changed_at.toISOString(),
+    metadata: row.metadata,
+  };
+}
+
+async function insertStatusHistory(
+  db: Db,
+  input: {
+    requestId: string;
+    fromStatus: VacationRequestStatus | null;
+    toStatus: VacationRequestStatus;
+    actorUserId: string | null;
+    actorKind?: VacationRequestStatusActorKind;
+    reason?: string | null;
+    metadata?: Record<string, unknown> | null;
+  },
+): Promise<void> {
+  await db.query(
+    `INSERT INTO vacation_request_status_history (
+       request_id, from_status, to_status, actor_user_id, actor_kind, reason, metadata
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb)`,
+    [
+      input.requestId,
+      input.fromStatus,
+      input.toStatus,
+      input.actorUserId,
+      input.actorKind ?? 'USUARIO',
+      input.reason ?? null,
+      input.metadata ? JSON.stringify(input.metadata) : null,
+    ],
+  );
+}
+
+async function fetchStatusHistory(
+  db: Db,
+  requestId: string,
+): Promise<VacationRequestStatusHistoryEntry[]> {
+  const result = await db.query<StatusHistoryRow>(
+    `SELECT
+       h.id,
+       h.request_id,
+       h.from_status,
+       h.to_status,
+       h.actor_user_id,
+       u.first_name || ' ' || u.last_name AS actor_name,
+       h.actor_kind,
+       h.reason,
+       h.changed_at,
+       h.metadata
+     FROM vacation_request_status_history h
+     LEFT JOIN users u ON u.id = h.actor_user_id
+     WHERE h.request_id = $1
+     ORDER BY h.changed_at ASC, h.id ASC`,
+    [requestId],
+  );
+  return result.rows.map(mapStatusHistory);
+}
+
+export function parseAutoRejectSettings(rows: AutoRejectParameterRow[]): AutoRejectSettings {
+  const values = new Map(rows.map((row) => [row.key, row.value]));
+  const enabled = values.get(AUTO_REJECT_ENABLED_PARAMETER_KEY) === true;
+  const rawTimeout = values.get(AUTO_REJECT_TIMEOUT_HOURS_PARAMETER_KEY);
+  const timeoutHours =
+    typeof rawTimeout === 'number' &&
+    Number.isFinite(rawTimeout) &&
+    rawTimeout > 0
+      ? rawTimeout
+      : null;
+  return { enabled, timeoutHours };
+}
+
+async function loadAutoRejectSettings(db: Db): Promise<AutoRejectSettings> {
+  const result = await db.query<AutoRejectParameterRow>(
+    `SELECT key, value
+     FROM system_parameters
+     WHERE key = ANY($1::text[])`,
+    [[AUTO_REJECT_ENABLED_PARAMETER_KEY, AUTO_REJECT_TIMEOUT_HOURS_PARAMETER_KEY]],
+  );
+  return parseAutoRejectSettings(result.rows);
 }
 
 function mapRequest(
@@ -1559,6 +1684,13 @@ export class VacationRequestsService {
         if (!requestId) {
           throw new Error('No se pudo crear la solicitud de vacaciones');
         }
+        await insertStatusHistory(client, {
+          requestId,
+          fromStatus: null,
+          toStatus: 'BORRADOR',
+          actorUserId: actor.userId,
+          metadata: { source: 'create' },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.create',
@@ -2150,6 +2282,13 @@ export class VacationRequestsService {
             JSON.stringify(snapshot),
           ],
         );
+        await insertStatusHistory(client, {
+          requestId: row.id,
+          fromStatus: 'BORRADOR',
+          toStatus: 'ELABORADO',
+          actorUserId: actor.userId,
+          metadata: { reservationId, modality: resolved.modality },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.submit',
@@ -2210,6 +2349,14 @@ export class VacationRequestsService {
            WHERE id = $1`,
           [requestId, actor.userId, reason],
         );
+        await insertStatusHistory(client, {
+          requestId,
+          fromStatus: 'ELABORADO',
+          toStatus: 'APROBADO',
+          actorUserId: actor.userId,
+          reason,
+          metadata: { derivedToRrhh: true },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.approve',
@@ -2237,7 +2384,7 @@ export class VacationRequestsService {
   ): Promise<VacationRequest> {
     const requestId = requiredUuid(idInput, 'id');
     const input = body === undefined || body === null ? {} : requireObject(body);
-    const reason = optionalString(input.reason, 'reason', { max: 500 }) ?? null;
+    const reason = requiredString(input.reason, 'reason', { max: 500 });
     try {
       return await withTransaction(this.pool, async (client) => {
         await lockRequestRow(client, requestId);
@@ -2317,6 +2464,14 @@ export class VacationRequestsService {
            WHERE id = $1`,
           [requestId, actor.userId, reason],
         );
+        await insertStatusHistory(client, {
+          requestId,
+          fromStatus: 'ELABORADO',
+          toStatus: 'RECHAZADO',
+          actorUserId: actor.userId,
+          reason,
+          metadata: { reservationId },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.reject',
@@ -2431,6 +2586,13 @@ export class VacationRequestsService {
            WHERE id = $1`,
           [requestId, actor.userId],
         );
+        await insertStatusHistory(client, {
+          requestId,
+          fromStatus: 'APROBADO',
+          toStatus: 'CONSOLIDADO',
+          actorUserId: actor.userId,
+          metadata: { reservationId, reservationStatus: 'CONSUMIDA' },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.consolidate',
@@ -2535,6 +2697,14 @@ export class VacationRequestsService {
            WHERE id = $1`,
           [requestId, actor.userId, reason],
         );
+        await insertStatusHistory(client, {
+          requestId,
+          fromStatus: 'APROBADO',
+          toStatus: 'RECHAZADO_RRHH',
+          actorUserId: actor.userId,
+          reason,
+          metadata: { reservationId },
+        });
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.reject_rrhh',
@@ -2554,5 +2724,257 @@ export class VacationRequestsService {
     } catch (error) {
       throw translateRequestWriteError(error);
     }
+  }
+
+  async getHistory(actor: VacationActor, idInput: unknown): Promise<VacationRequestHistory> {
+    const requestId = requiredUuid(idInput, 'id');
+    const row = await fetchRequestRow(this.pool, requestId);
+    if (!row) {
+      throw notFound('Solicitud de vacaciones no encontrada', 'VACATION_REQUEST_NOT_FOUND');
+    }
+    await assertCanViewRequest(this.pool, actor, row);
+    const [details, statusHistory, movements] = await Promise.all([
+      fetchRequestWithDetails(this.pool, requestId),
+      fetchStatusHistory(this.pool, requestId),
+      listMovementsForRequest(this.pool, requestId),
+    ]);
+    const balance = await new VacationBalancesService(this.pool).buildSummary(
+      this.pool,
+      row.employee_id,
+      row.calendar_year,
+      todayIsoLocal(this.now()),
+    );
+    return {
+      requestId,
+      statusHistory,
+      reservation: details.reservation,
+      reprogrammingObligation: details.reprogrammingObligation,
+      movements,
+      balance,
+    };
+  }
+
+  async listApproverInbox(
+    actor: VacationActor,
+    query: VacationRequestListQuery = {},
+  ): Promise<VacationRequest[]> {
+    if (!actor.permissions.includes('vacation-requests.approve')) {
+      throw forbidden('No tiene permiso para consultar la bandeja de aprobación');
+    }
+    if (!actor.employeeId) {
+      return [];
+    }
+    const filters: string[] = [
+      "r.status = 'ELABORADO'",
+      'r.employee_id <> $1',
+      `EXISTS (
+         SELECT 1 FROM employee_supervisors es
+         WHERE es.employee_id = r.employee_id
+           AND es.supervisor_id = $1
+           AND es.valid_from <= CURRENT_DATE
+           AND (es.valid_to IS NULL OR es.valid_to >= CURRENT_DATE)
+       )`,
+    ];
+    const params: unknown[] = [actor.employeeId];
+    const year = parseOptionalYear(query.year);
+    if (year !== undefined) {
+      params.push(year);
+      filters.push(`r.calendar_year = $${params.length}`);
+    }
+    const vacationType = parseOptionalRequestType(query.vacationType);
+    if (vacationType !== undefined) {
+      params.push(vacationType);
+      filters.push(`r.vacation_type = $${params.length}`);
+    }
+    const result = await this.pool.query<RequestRow>(
+      `${REQUEST_SELECT}
+       WHERE ${filters.join(' AND ')}
+       ORDER BY r.submitted_at ASC NULLS LAST, r.created_at ASC, r.id ASC`,
+      params,
+    );
+    return mapRowsWithDetails(this.pool, result.rows);
+  }
+
+  async listRrhhInbox(
+    actor: VacationActor,
+    query: VacationRequestListQuery = {},
+  ): Promise<VacationRequest[]> {
+    if (!hasGlobalVacationScope(actor)) {
+      throw forbidden('No tiene permiso para consultar la bandeja de RR. HH.');
+    }
+    const filters: string[] = ["r.status = 'APROBADO'"];
+    const params: unknown[] = [];
+    const year = parseOptionalYear(query.year);
+    if (year !== undefined) {
+      params.push(year);
+      filters.push(`r.calendar_year = $${params.length}`);
+    }
+    const vacationType = parseOptionalRequestType(query.vacationType);
+    if (vacationType !== undefined) {
+      params.push(vacationType);
+      filters.push(`r.vacation_type = $${params.length}`);
+    }
+    const result = await this.pool.query<RequestRow>(
+      `${REQUEST_SELECT}
+       WHERE ${filters.join(' AND ')}
+       ORDER BY r.supervisor_decision_at ASC NULLS LAST, r.created_at ASC, r.id ASC`,
+      params,
+    );
+    return mapRowsWithDetails(this.pool, result.rows);
+  }
+
+  async runAutoReject(triggeredByUserId: string | null = null): Promise<AutoRejectRunResult> {
+    const settings = await loadAutoRejectSettings(this.pool);
+    if (!settings.enabled || settings.timeoutHours === null) {
+      return {
+        enabled: settings.enabled,
+        timeoutHours: settings.timeoutHours,
+        cutoff: null,
+        processedCount: 0,
+        processedRequestIds: [],
+        skippedReason: !settings.enabled
+          ? 'El rechazo automático está desactivado (pendiente #4).'
+          : 'El rechazo automático no tiene plazo configurado (pendiente #4).',
+      };
+    }
+    const cutoffDate = new Date(this.now().getTime() - settings.timeoutHours * 3600 * 1000);
+    const candidates = await this.pool.query<{ id: string }>(
+      `SELECT id
+       FROM vacation_requests
+       WHERE status = 'ELABORADO'
+         AND submitted_at IS NOT NULL
+         AND submitted_at <= $1
+       ORDER BY submitted_at ASC, id ASC`,
+      [cutoffDate.toISOString()],
+    );
+    const processedRequestIds: string[] = [];
+    for (const candidate of candidates.rows) {
+      const applied = await withTransaction(this.pool, async (client) => {
+        const locked = await queryOne<{
+          id: string;
+          status: VacationRequestStatus;
+          submitted_at: Date | null;
+        }>(
+          client,
+          `SELECT id, status, submitted_at
+           FROM vacation_requests
+           WHERE id = $1
+           FOR UPDATE`,
+          [candidate.id],
+        );
+        if (
+          !locked ||
+          locked.status !== 'ELABORADO' ||
+          !locked.submitted_at ||
+          locked.submitted_at > cutoffDate
+        ) {
+          return false;
+        }
+        const row = await fetchRequestRow(client, candidate.id);
+        if (!row) {
+          throw new Error(`La solicitud ${candidate.id} desapareció durante el rechazo automático`);
+        }
+        const reason = `Rechazo automático por vencimiento del plazo de ${settings.timeoutHours} h sin respuesta del inmediato superior`;
+        let reservationId: string | null = null;
+        if (isVacationRequestType(row.vacation_type)) {
+          await lockVacationBalance(client, row.employee_id, row.calendar_year);
+          const reservation = await fetchActiveReservationForUpdate(client, row.id);
+          const reservedScaled = parsePositiveDays(reservation.reserved_days, 'reserved_days');
+          const updated = await client.query(
+            `UPDATE vacation_reservations
+             SET status = 'LIBERADA',
+                 released_at = now(),
+                 released_by = NULL,
+                 release_reason = $2
+             WHERE id = $1 AND status = 'ACTIVA'`,
+            [reservation.id, `Rechazo automático: ${reason}`],
+          );
+          if (updated.rowCount !== 1) {
+            throw conflict('La reserva ya no está activa', 'RESERVATION_NOT_ACTIVE');
+          }
+          reservationId = reservation.id;
+          await client.query(
+            `INSERT INTO vacation_ledger (
+               employee_id, calendar_year, movement_type, reference_type, reference_id,
+               amount_days, description, effective_date, created_by, actor_kind, metadata, idempotency_key
+             )
+             VALUES ($1, $2, 'LIBERACION_RESERVA', 'VACATION_REQUEST', $3, $4, $5, $6, NULL, 'SISTEMA', $7::jsonb, $8)`,
+            [
+              row.employee_id,
+              row.calendar_year,
+              row.id,
+              formatDays(reservedScaled),
+              'Liberación de reserva por rechazo automático',
+              todayIsoLocal(this.now()),
+              JSON.stringify({
+                requestId: row.id,
+                reservationId: reservation.id,
+                purpose: 'RECHAZO_AUTOMATICO',
+              }),
+              `vacation_request:${row.id}:LIBERACION_RESERVA`,
+            ],
+          );
+          await client.query(
+            `UPDATE vacation_reprogramming_obligations
+             SET status = 'ANULADA', resolved_at = now(), resolved_by = NULL
+             WHERE request_id = $1 AND status = 'PENDIENTE'`,
+            [row.id],
+          );
+        }
+        await client.query(
+          `UPDATE vacation_requests
+           SET status = 'RECHAZADO',
+               supervisor_decision_at = now(),
+               supervisor_decision_by = NULL,
+               supervisor_decision_reason = $2,
+               updated_at = now()
+           WHERE id = $1`,
+          [row.id, reason],
+        );
+        await insertStatusHistory(client, {
+          requestId: row.id,
+          fromStatus: 'ELABORADO',
+          toStatus: 'RECHAZADO',
+          actorUserId: null,
+          actorKind: 'SISTEMA',
+          reason,
+          metadata: {
+            autoReject: true,
+            timeoutHours: settings.timeoutHours,
+            triggeredByUserId,
+            reservationId,
+          },
+        });
+        await recordAudit(client, {
+          actorUserId: triggeredByUserId,
+          action: 'vacation_request.auto_reject',
+          entityType: 'vacation_request',
+          entityId: row.id,
+          outcome: 'SUCCESS',
+          detail: {
+            employeeId: row.employee_id,
+            year: row.calendar_year,
+            vacationType: row.vacation_type,
+            days: row.days === null ? null : trimDecimalText(row.days),
+            reason,
+            reservationId,
+            actorKind: 'SISTEMA',
+            timeoutHours: settings.timeoutHours,
+          },
+        });
+        return true;
+      });
+      if (applied) {
+        processedRequestIds.push(candidate.id);
+      }
+    }
+    return {
+      enabled: true,
+      timeoutHours: settings.timeoutHours,
+      cutoff: cutoffDate.toISOString(),
+      processedCount: processedRequestIds.length,
+      processedRequestIds,
+      skippedReason: null,
+    };
   }
 }

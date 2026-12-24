@@ -1,9 +1,11 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import type {
+  VacationLedgerMovementType,
   VacationRequest,
   VacationRequestActiveBlock,
   VacationRequestAttachment,
+  VacationRequestHistory,
   VacationRequestRules,
 } from '@rrhh/contracts';
 import { forkJoin, of } from 'rxjs';
@@ -34,6 +36,17 @@ import {
 
 type DecisionAction = 'approve' | 'reject' | 'consolidate' | 'reject-rrhh';
 
+const MOVEMENT_TYPE_LABELS: Record<VacationLedgerMovementType, string> = {
+  SALDO_INICIAL: 'Saldo inicial',
+  ARRASTRE_INICIAL: 'Arrastre inicial',
+  DEVENGAMIENTO: 'Devengamiento',
+  AJUSTE: 'Ajuste',
+  RESERVA: 'Reserva',
+  LIBERACION_RESERVA: 'Liberación de reserva',
+  CONSOLIDACION: 'Consolidación',
+  ARRASTRE: 'Arrastre',
+};
+
 @Component({
   selector: 'app-request-detail',
   imports: [RouterLink, ButtonModule, CardModule, DialogModule, TagModule],
@@ -54,8 +67,10 @@ export class RequestDetailPage implements OnInit {
   protected readonly maxAttachmentBytes = REQUEST_ATTACHMENT_MAX_BYTES;
   protected readonly formatFileSize = formatFileSize;
 
+  protected readonly movementTypeLabels = MOVEMENT_TYPE_LABELS;
   protected readonly requestId = signal<string | null>(null);
   protected readonly request = signal<VacationRequest | null>(null);
+  protected readonly history = signal<VacationRequestHistory | null>(null);
   protected readonly rules = signal<VacationRequestRules | null>(null);
   protected readonly activeBlocks = signal<VacationRequestActiveBlock[]>([]);
   protected readonly loading = signal(false);
@@ -107,11 +122,13 @@ export class RequestDetailPage implements OnInit {
     const blocks$ = own ? this.api.getActiveBlocks(own) : of([]);
     forkJoin({
       request: this.api.getById(id),
+      history: this.api.getHistory(id),
       rules: this.api.getRules(),
       activeBlocks: blocks$,
     }).subscribe({
-      next: ({ request, rules, activeBlocks }) => {
+      next: ({ request, history, rules, activeBlocks }) => {
         this.request.set(request);
+        this.history.set(history);
         this.rules.set(rules);
         this.activeBlocks.set(activeBlocks);
         this.loading.set(false);
@@ -197,7 +214,11 @@ export class RequestDetailPage implements OnInit {
   }
 
   protected actionReasonRequired(): boolean {
-    return this.action() === 'reject-rrhh';
+    return this.action() === 'reject' || this.action() === 'reject-rrhh';
+  }
+
+  protected historyActorName(actorName: string | null, actorKind: string): string {
+    return actorKind === 'SISTEMA' ? 'SISTEMA' : (actorName ?? 'Usuario');
   }
 
   protected onReasonInput(event: Event): void {
@@ -211,8 +232,12 @@ export class RequestDetailPage implements OnInit {
       return;
     }
     const reason = this.actionReason().trim();
-    if (action === 'reject-rrhh' && reason.length === 0) {
-      this.actionError.set('El rechazo de RR. HH. exige un motivo obligatorio.');
+    if ((action === 'reject' || action === 'reject-rrhh') && reason.length === 0) {
+      this.actionError.set(
+        action === 'reject'
+          ? 'El rechazo del jefe inmediato exige un motivo obligatorio.'
+          : 'El rechazo de RR. HH. exige un motivo obligatorio.',
+      );
       return;
     }
     this.actionSubmitting.set(true);
@@ -240,11 +265,23 @@ export class RequestDetailPage implements OnInit {
                 : 'Boleta rechazada por RR. HH. Se liberó la reserva, si existía, sin consumir saldo.',
         );
         this.refreshActiveBlocks();
+        this.refreshHistory();
       },
       error: (error: unknown) => {
         this.actionSubmitting.set(false);
         this.actionError.set(apiErrorMessage(error, 'No se pudo completar la acción.'));
       },
+    });
+  }
+
+  private refreshHistory(): void {
+    const id = this.requestId();
+    if (!id) {
+      return;
+    }
+    this.api.getHistory(id).subscribe({
+      next: (history) => this.history.set(history),
+      error: () => undefined,
     });
   }
 

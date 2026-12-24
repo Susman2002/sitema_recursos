@@ -8,10 +8,11 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "tsx --test --test-concurrency=1 tests/health.test.ts tests/migrate.test.ts tests/security.test.ts tests/etapa3.unit.test.ts tests/etapa4.unit.test.ts tests/etapa5.unit.test.ts tests/auth.integration.test.ts tests/etapa3.integration.test.ts tests/etapa4.integration.test.ts tests/etapa5.integration.test.ts",
+    "test": "tsx --test --test-concurrency=1 tests/health.test.ts tests/migrate.test.ts tests/security.test.ts tests/etapa3.unit.test.ts tests/etapa4.unit.test.ts tests/etapa5.unit.test.ts tests/auth.integration.test.ts tests/etapa3.integration.test.ts tests/etapa4.integration.test.ts tests/etapa5.integration.test.ts tests/etapa6.integration.test.ts",
     "migrate": "tsx src/database/migrate.ts",
     "migrate:prod": "node dist/database/migrate.js",
-    "seed:dev": "tsx src/database/seed.ts"
+    "seed:dev": "tsx src/database/seed.ts",
+    "auto-reject": "tsx src/tasks/auto-reject.ts"
   },
   "dependencies": {
     "@rrhh/contracts": "*",

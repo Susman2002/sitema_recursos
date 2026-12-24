@@ -868,8 +868,9 @@ export interface VacationLedgerMovement {
   reason: string;
   effectiveDate: string;
   occurredAt: string;
-  actorUserId: string;
+  actorUserId: string | null;
   actorName: string | null;
+  actorKind: 'USUARIO' | 'SISTEMA';
   referenceType: string | null;
   referenceId: string | null;
   idempotencyKey: string;
@@ -1070,6 +1071,121 @@ export interface VacationRequestAttachmentContent {
 
 export interface VacationDecisionInput {
   reason?: string | null;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Etapa 6: flujo de aprobaciA3n, bandejas, reprogramaciones e historial       */
+/* -------------------------------------------------------------------------- */
+
+export type VacationRequestStatusActorKind = 'USUARIO' | 'SISTEMA';
+
+export type VacationReprogrammingObligationStatus = ReprogrammingObligationStatus;
+
+export interface VacationRequestStatusHistoryEntry {
+  id: number;
+  requestId: string;
+  fromStatus: VacationRequestStatus | null;
+  toStatus: VacationRequestStatus;
+  actorUserId: string | null;
+  actorName: string | null;
+  actorKind: VacationRequestStatusActorKind;
+  reason: string | null;
+  changedAt: string;
+  metadata: Record<string, unknown> | null;
+}
+
+export interface VacationRequestHistory {
+  requestId: string;
+  statusHistory: VacationRequestStatusHistoryEntry[];
+  reservation: VacationReservation | null;
+  reprogrammingObligation: VacationReprogrammingObligation | null;
+  movements: VacationLedgerMovement[];
+  balance: VacationBalanceSummary;
+}
+
+export type VacationReprogrammingStatus = 'PENDIENTE' | 'APROBADA' | 'RECHAZADA';
+
+export const VACATION_REPROGRAMMING_STATUSES: readonly VacationReprogrammingStatus[] = [
+  'PENDIENTE',
+  'APROBADA',
+  'RECHAZADA',
+];
+
+export type VacationProgrammingVersionSource = 'PROGRAMACION_ANTERIOR' | 'REPROGRAMACION';
+
+export interface VacationReprogrammingRequest {
+  id: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  currentStartDate: string;
+  currentEndDate: string;
+  newStartDate: string;
+  newEndDate: string;
+  reason: string;
+  relatedRequestId: string | null;
+  relatedRequestType: VacationRequestType | null;
+  relatedRequestStatus: VacationRequestStatus | null;
+  relatedObligationStatus: ReprogrammingObligationStatus | null;
+  status: VacationReprogrammingStatus;
+  createdBy: string;
+  createdByName: string | null;
+  createdAt: string;
+  reviewedBy: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewReason: string | null;
+  appliedVersionId: string | null;
+  appliedVersionNumber: number | null;
+}
+
+export interface VacationProgrammingVersion {
+  id: string;
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  versionNumber: number;
+  startDate: string;
+  endDate: string;
+  source: VacationProgrammingVersionSource;
+  reprogrammingRequestId: string | null;
+  createdBy: string;
+  createdByName: string | null;
+  createdAt: string;
+}
+
+export interface VacationProgrammingOverview {
+  employeeId: string;
+  institutionalId: string;
+  employeeName: string;
+  year: number;
+  current: VacationProgrammingVersion | null;
+  versions: VacationProgrammingVersion[];
+}
+
+export interface CreateVacationReprogrammingInput {
+  year: number;
+  currentStartDate: string;
+  currentEndDate: string;
+  newStartDate: string;
+  newEndDate: string;
+  reason: string;
+  relatedRequestId?: string | null;
+}
+
+export interface VacationReprogrammingDecisionInput {
+  reason?: string | null;
+}
+
+export interface AutoRejectRunResult {
+  enabled: boolean;
+  timeoutHours: number | null;
+  cutoff: string | null;
+  processedCount: number;
+  processedRequestIds: string[];
+  skippedReason: string | null;
 }
 
 export interface VacationBalanceAdjustmentInput {

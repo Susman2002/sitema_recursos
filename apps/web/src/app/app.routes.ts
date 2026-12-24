@@ -83,6 +83,13 @@ export const routes: Routes = [
         canActivate: [permissionGuard('vacation-requests.write')],
       },
       {
+        path: 'solicitudes/reprogramaciones',
+        loadComponent: () =>
+          import('./pages/requests/reprogramming-list').then((m) => m.ReprogrammingListPage),
+        title: 'Reprogramación de vacaciones - RR. HH. AGEMED',
+        canActivate: [permissionGuard('vacation-balances.read')],
+      },
+      {
         path: 'solicitudes/:id/editar',
         loadComponent: () =>
           import('./pages/requests/request-form').then((m) => m.RequestFormPage),

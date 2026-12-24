@@ -287,7 +287,102 @@
         }
       </div>
     </div>
+    @if (current.vacationType === 'VACACION_A_CUENTA') {
+      <div class="actions">
+        <a class="action-link" routerLink="/solicitudes/reprogramaciones">Solicitar reprogramación</a>
+      </div>
+    }
   </p-card>
+
+  @if (history(); as audit) {
+    <p-card>
+      <h3>Historial de estados</h3>
+      <p class="muted">
+        Rastro administrativo inmutable de cada transición: estado anterior, estado nuevo, actor,
+        fecha y motivo.
+      </p>
+      @if (audit.statusHistory.length === 0) {
+        <p class="empty-state">Sin transiciones registradas.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Transición</th>
+                <th>Actor</th>
+                <th>Motivo</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (entry of audit.statusHistory; track entry.id) {
+                <tr>
+                  <td>{{ entry.changedAt.slice(0, 19).replace('T', ' ') }}</td>
+                  <td>
+                    {{ entry.fromStatus ? statusLabels[entry.fromStatus] : '—' }}
+                    →
+                    {{ statusLabels[entry.toStatus] }}
+                  </td>
+                  <td>{{ historyActorName(entry.actorName, entry.actorKind) }}</td>
+                  <td>{{ entry.reason ?? '—' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </p-card>
+
+    <p-card>
+      <h3>Movimientos de saldo y reserva</h3>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-card__label">Saldo de la gestión {{ audit.balance.year }}</span>
+          <strong>Disponible: {{ audit.balance.availableDays }} día(s)</strong>
+          <span class="muted">
+            Reconocido {{ audit.balance.recognizedDays }} · Reservado
+            {{ audit.balance.reservedDays }} · Consumido {{ audit.balance.consumedDays }}
+          </span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Reserva de la boleta</span>
+          @if (audit.reservation; as reservation) {
+            <strong>{{ reservation.reservedDays }} día(s) · {{ reservation.status }}</strong>
+          } @else {
+            <strong>Sin reserva</strong>
+          }
+        </div>
+      </div>
+      @if (audit.movements.length === 0) {
+        <p class="empty-state">Sin movimientos de saldo asociados a esta boleta.</p>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Fecha</th>
+                <th>Movimiento</th>
+                <th>Cantidad</th>
+                <th>Actor</th>
+                <th>Descripción</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (movement of audit.movements; track movement.id) {
+                <tr>
+                  <td>{{ movement.effectiveDate }}</td>
+                  <td>{{ movementTypeLabels[movement.movementType] }}</td>
+                  <td>{{ movement.amountDays }}</td>
+                  <td>{{ historyActorName(movement.actorName, movement.actorKind) }}</td>
+                  <td>{{ movement.reason }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </p-card>
+  }
 }
 
 <p-dialog
@@ -311,7 +406,7 @@
   } @else if (action() === 'reject') {
     <p class="muted">
       La boleta pasará a RECHAZADO. Se liberará la reserva, si existe, y no se consumirá saldo. El
-      motivo es opcional.
+      motivo es obligatorio.
     </p>
   } @else if (action() === 'consolidate') {
     <p class="muted">

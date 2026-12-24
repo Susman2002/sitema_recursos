@@ -1,11 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import type {
+  AutoRejectRunResult,
   CreateVacationRequestInput,
   UpdateVacationRequestInput,
   VacationBalanceSummary,
   VacationRequest,
   VacationRequestActiveBlock,
   VacationRequestAttachment,
+  VacationRequestHistory,
   VacationRequestPreview,
   VacationRequestRules,
   VacationRequestUsage,
@@ -80,6 +82,34 @@ export class VacationRequestsApi {
 
   getById(id: string): Observable<VacationRequest> {
     return this.api.get<VacationRequest>(`/vacation-requests/${encodeURIComponent(id)}`);
+  }
+
+  getHistory(id: string): Observable<VacationRequestHistory> {
+    return this.api.get<VacationRequestHistory>(
+      `/vacation-requests/${encodeURIComponent(id)}/history`,
+    );
+  }
+
+  getApproverInbox(filters: VacationRequestFilters = {}): Observable<VacationRequest[]> {
+    return this.api.get<VacationRequest[]>(
+      `/vacation-requests/approver-inbox${queryString({
+        year: filters.year,
+        vacationType: filters.vacationType,
+      })}`,
+    );
+  }
+
+  getRrhhInbox(filters: VacationRequestFilters = {}): Observable<VacationRequest[]> {
+    return this.api.get<VacationRequest[]>(
+      `/vacation-requests/rrhh-inbox${queryString({
+        year: filters.year,
+        vacationType: filters.vacationType,
+      })}`,
+    );
+  }
+
+  runAutoReject(): Observable<AutoRejectRunResult> {
+    return this.api.post<AutoRejectRunResult>('/vacation-requests/auto-reject', {});
   }
 
   create(input: CreateVacationRequestInput): Observable<VacationRequest> {
