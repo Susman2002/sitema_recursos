@@ -129,11 +129,12 @@ test(
     const reprogramThirdEnd = isoDate(addDays(normalStart, 64));
 
     const adminEmail = `admin.${key}@etapa6.agemed.test`;
+    const adminUsername = `admin_${key}`;
     const adminHash = await hashPassword(PASSWORD);
     const adminInsert = await activePool.query<{ id: string }>(
-      `INSERT INTO users (email, first_name, last_name, password_hash)
-       VALUES ($1, 'Admin', 'Etapa6', $2) RETURNING id`,
-      [adminEmail, adminHash],
+      `INSERT INTO users (email, username, first_name, last_name, password_hash)
+       VALUES ($1, $2, 'Admin', 'Etapa6', $3) RETURNING id`,
+      [adminEmail, adminUsername, adminHash],
     );
     adminId = must(adminInsert.rows[0], 'No se creó el admin de pruebas').id;
     createdUserIds.push(adminId);
@@ -196,8 +197,8 @@ test(
       };
     };
 
-    const login = (email: string, password: string) =>
-      request<AuthResponse>('POST', '/api/auth/login', { body: { email, password } });
+    const login = (username: string, password: string) =>
+      request<AuthResponse>('POST', '/api/auth/login', { body: { username, password } });
 
     try {
       let rrhh1Token = '';
@@ -266,7 +267,7 @@ test(
       };
 
       await t.test('preparación aislada de usuarios, funcionarios, jerarquía y saldos', async () => {
-        const adminLogin = await login(adminEmail, PASSWORD);
+        const adminLogin = await login(adminUsername, PASSWORD);
         assert.equal(adminLogin.status, 200);
         adminToken = adminLogin.body.accessToken;
 
@@ -274,6 +275,7 @@ test(
           const email = `${label}.${key}@etapa6.agemed.test`;
           const created = await request<{
             id: string;
+            username: string;
             permissions: string[];
           }>('POST', '/api/users', {
             token: adminToken,
@@ -287,7 +289,7 @@ test(
           });
           assert.equal(created.status, 201, `crear usuario ${label}`);
           createdUserIds.push(created.body.id);
-          const logged = await login(email, PASSWORD);
+          const logged = await login(created.body.username, PASSWORD);
           assert.equal(logged.status, 200, `login ${label}`);
           return {
             id: created.body.id,

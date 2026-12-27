@@ -25,6 +25,13 @@ export function notFound(message = 'Recurso no encontrado', code = 'NOT_FOUND'):
   return new AppError(404, code, message);
 }
 
+export function methodNotAllowed(
+  message = 'Método no permitido',
+  code = 'METHOD_NOT_ALLOWED',
+): AppError {
+  return new AppError(405, code, message);
+}
+
 export function conflict(message: string, code = 'CONFLICT'): AppError {
   return new AppError(409, code, message);
 }

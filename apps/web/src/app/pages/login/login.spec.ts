@@ -17,6 +17,7 @@ const AUTH_RESPONSE: AuthResponse = {
   expiresIn: 900,
   user: {
     id: '11111111-1111-4111-8111-111111111111',
+    username: 'mflores',
     email: 'funcionario@agemed.test',
     firstName: 'María José',
     lastName: 'Flores Gutiérrez',
@@ -68,14 +69,14 @@ describe('Login', () => {
     expect(button).not.toBeNull();
     button?.click();
     fixture.detectChanges();
-    expect(element.textContent).toContain('Ingrese su correo electrónico y contraseña.');
+    expect(element.textContent).toContain('Ingrese su usuario o identificador y contraseña.');
   });
 
   it('envía credenciales, guarda la sesión y navega al inicio', async () => {
     const fixture = TestBed.createComponent(Login);
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
-    fillInput(element, '#login-email', '  funcionario@agemed.test ');
+    fillInput(element, '#login-username', '  mflores ');
     fillInput(element, '#login-password', 'Clave-Prueba-2026!');
     await fixture.whenStable();
     element.querySelector('button')?.click();
@@ -83,7 +84,7 @@ describe('Login', () => {
     const request = httpMock.expectOne('/api/auth/login');
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({
-      email: 'funcionario@agemed.test',
+      username: 'mflores',
       password: 'Clave-Prueba-2026!',
     });
     request.flush(AUTH_RESPONSE);
@@ -96,7 +97,7 @@ describe('Login', () => {
     const fixture = TestBed.createComponent(Login);
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
-    fillInput(element, '#login-email', 'funcionario@agemed.test');
+    fillInput(element, '#login-username', 'mflores');
     fillInput(element, '#login-password', 'Mala-Clave-2026');
     await fixture.whenStable();
     element.querySelector('button')?.click();

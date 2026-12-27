@@ -53,8 +53,18 @@ export function createAuthRouter(service: AuthService, authenticate: RequestHand
   );
 
   router.get('/me', authenticate, (req, res) => {
-    const { id, email, firstName, lastName, roles, permissions, employeeId } = getAuth(req);
-    const user: AuthUser = { id, email, firstName, lastName, roles, permissions, employeeId };
+    const { id, username, email, firstName, lastName, roles, permissions, employeeId } =
+      getAuth(req);
+    const user: AuthUser = {
+      id,
+      username,
+      email,
+      firstName,
+      lastName,
+      roles,
+      permissions,
+      employeeId,
+    };
     res.status(200).json(user);
   });
 

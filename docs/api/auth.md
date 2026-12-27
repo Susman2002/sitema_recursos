@@ -10,7 +10,7 @@
 **Cuerpo (`LoginRequest`):**
 
 ```json
-{ "email": "funcionario@agemed.test", "password": "Demo-Func-2026!" }
+{ "username": "mflores", "password": "Demo-Func-2026!" }
 ```
 
 **Respuesta 200 (`AuthResponse`)** + cookie `rrhh_refresh`:
@@ -22,6 +22,7 @@
   "expiresIn": 900,
   "user": {
     "id": "uuid",
+    "username": "mflores",
     "email": "funcionario@agemed.test",
     "firstName": "María José",
     "lastName": "Flores Gutiérrez",
@@ -35,17 +36,18 @@
 - `expiresIn` es `JWT_ACCESS_TTL_SECONDS` (900 s por defecto).
 - El access token es un JWT HS256 con `sub`, `ver` (`token_version`), `iat`, `exp`; se conserva solo en memoria en la web.
 - La cookie `rrhh_refresh` contiene un token opaco aleatorio (32 bytes base64url). En la base solo se guarda su hash SHA-256. Atributos: `HttpOnly`, `SameSite=Strict`, `Path=/api/auth`, `Max-Age=REFRESH_TOKEN_TTL_SECONDS` (604800 s por defecto) y `Secure` cuando `NODE_ENV=production`.
-- El correo se normaliza a minúsculas; la contraseña no se recorta.
+- El ingreso es únicamente con `username` y contraseña; el correo es un dato de contacto y no autentica. Los usuarios existentes usan su nickname; los funcionarios creados con acceso desde `POST /api/employees` usan su Identificador institucional (`institutionalId`) en minúsculas como `username`, por lo que pueden escribir su Identificador tal cual (por ejemplo `FUN-002`).
+- El `username` se recorta, se pasa a minúsculas y debe cumplir `^[a-z0-9][a-z0-9._-]{1,49}$` (2 a 50 caracteres). La contraseña no se recorta.
 - Se registra `auth.login` en `audit_logs` (`SUCCESS` o `FAILURE`) sin contraseña ni token.
 
 **Errores:**
 
 | HTTP | `code` | Cuándo |
 | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | Cuerpo inválido, correo inválido o contraseña vacía |
+| 400 | `VALIDATION_ERROR` | Cuerpo inválido, `username` con formato inválido (incluye correo) o contraseña vacía |
 | 400 | `INVALID_JSON` | Cuerpo no es JSON válido |
-| 401 | `INVALID_CREDENTIALS` | Correo inexistente, contraseña incorrecta o usuario inactivo (mismo código y mensaje) |
-| 429 | `TOO_MANY_ATTEMPTS` | 5 intentos fallidos por correo en 5 minutos (bloqueo temporal en memoria) |
+| 401 | `INVALID_CREDENTIALS` | Usuario inexistente, contraseña incorrecta o usuario inactivo (mismo código y mensaje) |
+| 429 | `TOO_MANY_ATTEMPTS` | 5 intentos fallidos por nombre de usuario en 5 minutos (bloqueo temporal en memoria) |
 | 503 | `DATABASE_UNAVAILABLE` | Falta `DATABASE_URL` o `JWT_SECRET` al iniciar la API |
 
 ## 2. `POST /api/auth/refresh`
@@ -78,6 +80,7 @@
 ```json
 {
   "id": "uuid",
+  "username": "mflores",
   "email": "funcionario@agemed.test",
   "firstName": "María José",
   "lastName": "Flores Gutiérrez",

@@ -33,7 +33,7 @@
     "firstName": "María José",
     "lastName": "Flores Gutiérrez",
     "email": "funcionario@agemed.test",
-    "phone": "+591 70000001",
+    "phone": "70000001",
     "departmentId": "uuid",
     "departmentName": "Recursos Humanos",
     "position": "Analista de RR. HH.",
@@ -84,39 +84,44 @@
   "firstName": "Nuevo",
   "lastName": "Funcionario",
   "email": "nuevo.funcionario@agemed.test",
-  "phone": "+591 70000006",
+  "phone": "70000006",
   "departmentId": "uuid",
   "position": "Técnico",
-  "hireDate": "2026-01-15",
   "recognizedSeniorityDate": "2026-01-15",
   "employmentStatus": "ACTIVO",
-  "userId": null
+  "userId": null,
+  "role": "FUNCIONARIO",
+  "temporaryPassword": "Temporal-2026!"
 }
 ```
 
-- `institutionalId`: obligatorio, máximo 50, normalizado a mayúsculas; único (`409 EMPLOYEE_EXISTS`).
-- `firstName` / `lastName`: 1–100 caracteres.
-- `email`: opcional, formato válido, máximo 254; `phone`: opcional, máximo 30.
+- `institutionalId`: obligatorio, máximo 50, normalizado a mayúsculas; único (`409 EMPLOYEE_EXISTS`). Si se crea acceso (`role` + `temporaryPassword`), debe cumplir el formato de `username` (`^[a-z0-9][a-z0-9._-]{1,49}$` tras pasarlo a minúsculas) y se usa como nombre de usuario para iniciar sesión.
+- `firstName` / `lastName`: 1–100 caracteres, solo letras y espacios (sin números ni caracteres especiales).
+- `email`: opcional, formato válido, máximo 254, normalizado a minúsculas; `phone`: opcional, solo dígitos, máximo 8.
 - `departmentId`: UUID de unidad existente (`400 DEPARTMENT_NOT_FOUND`).
 - `position`: obligatorio, 1–150 caracteres.
-- `hireDate` y `recognizedSeniorityDate`: fechas `YYYY-MM-DD` reales.
+- `recognizedSeniorityDate`: fecha `YYYY-MM-DD` real obligatoria y estrictamente anterior al día actual (`400 INVALID_SENIORITY_DATE` si es hoy o futura).
+- `hireDate`: fecha `YYYY-MM-DD` real opcional, conservada por compatibilidad; si se omite se inicializa con `recognizedSeniorityDate`. La interfaz web no solicita este campo.
 - `employmentStatus`: `ACTIVO` (por defecto) o `INACTIVO`.
-- `userId`: UUID opcional de usuario existente (`400 USER_NOT_FOUND`); único por funcionario (`409 EMPLOYEE_EXISTS`).
-- En una transacción crea el funcionario, inserta el registro inicial en `employment_records` (fecha efectiva = `hireDate`, nota «Registro inicial») y audita `employee.create`.
+- `userId`: UUID opcional de usuario existente (`400 USER_NOT_FOUND`); único por funcionario (`409 EMPLOYEE_EXISTS`). No puede combinarse con `role`/`temporaryPassword`.
+- `role` y `temporaryPassword`: opcionales, pero deben enviarse juntos. `role` solo admite `RRHH`, `APROBADOR` o `FUNCIONARIO` (`ADMIN` se rechaza con `400 VALIDATION_ERROR`). `temporaryPassword` exige 8–128 caracteres y se almacena como hash `scrypt`; nunca se devuelve ni se registra en auditoría. Al enviarlos se crea en la misma transacción un usuario activo vinculado a `employees.user_id`, con `username = institutionalId` en minúsculas (el funcionario inicia sesión con su Identificador institucional, sin distinguir mayúsculas) y el rol indicado. Si `email` está ausente, el usuario recibe el correo técnico `<username>@sin-correo.invalid`; si el correo o el username ya existen se responde `409 EMAIL_EXISTS` o `409 USERNAME_EXISTS`. Si no se envían `role` ni `temporaryPassword`, el funcionario se crea sin usuario de acceso.
+- En una transacción crea el funcionario, inserta el registro inicial en `employment_records` (fecha efectiva = `hireDate` derivado, nota «Registro inicial»), crea el usuario/rol cuando corresponde y audita `user.create` y `employee.create` (sin contraseñas). El historial CAS se calcula automáticamente desde `recognizedSeniorityDate` (`GET /api/employees/:id/cas-records`).
 
 **Respuesta 201 (`Employee`)**.
-**Errores:** `400 VALIDATION_ERROR`, `400 DEPARTMENT_NOT_FOUND`, `400 USER_NOT_FOUND`, `409 EMPLOYEE_EXISTS`.
+**Errores:** `400 VALIDATION_ERROR`, `400 INVALID_SENIORITY_DATE`, `400 DEPARTMENT_NOT_FOUND`, `400 USER_NOT_FOUND`, `409 EMPLOYEE_EXISTS`, `409 EMAIL_EXISTS`, `409 USERNAME_EXISTS`.
 
 ## 7. `PATCH /api/employees/:id`
 
 **Cuerpo (`UpdateEmployeeRequest`)** — al menos uno de: `firstName`, `lastName`, `email`, `phone`, `departmentId`, `position`, `hireDate`, `recognizedSeniorityDate`, `employmentStatus`. No permite cambiar `institutionalId` ni `userId`.
 
+- `firstName`, `lastName`, `email` y `phone` aplican las mismas validaciones del alta (letras y espacios; correo válido; teléfono de hasta 8 dígitos).
+- Si se envía `recognizedSeniorityDate`, debe ser una fecha real estrictamente anterior al día actual (`400 INVALID_SENIORITY_DATE`). `hireDate` se mantiene opcional por compatibilidad.
 - Si cambia `departmentId`, `position`, `recognizedSeniorityDate` o `employmentStatus`, en la misma transacción inserta un nuevo registro en `employment_records` con `effective_date = CURRENT_DATE` y nota «Actualización administrativa».
 - Si no hay cambios efectivos, devuelve el funcionario actual sin auditar.
 - Audita `employee.update` con los campos modificados.
 
 **Respuesta 200 (`Employee`)**.
-**Errores:** `400 VALIDATION_ERROR`, `400 DEPARTMENT_NOT_FOUND`, `404 EMPLOYEE_NOT_FOUND`.
+**Errores:** `400 VALIDATION_ERROR`, `400 INVALID_SENIORITY_DATE`, `400 DEPARTMENT_NOT_FOUND`, `404 EMPLOYEE_NOT_FOUND`.
 
 ## 8. `POST /api/employees/:id/supervisors`
 

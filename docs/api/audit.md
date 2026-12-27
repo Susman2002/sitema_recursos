@@ -45,8 +45,7 @@
 | `employee.create`, `employee.update` | `employee` | Alta y modificación de funcionarios |
 | `employee.supervisor.assign`, `employee.supervisor.update` | `employee` | Asignación y cierre/ajuste de vigencia de superior |
 | `schedule.create`, `schedule.update`, `schedule.delete` | `work_schedule` | Alta, cambio de configuración/estado y baja de tipos de horario |
-| `employee.schedule.assign`, `employee.schedule.update` | `employee_schedule_assignment` | Asignación y cierre/ajuste de vigencia de horario individual |
-| `cas.create` | `cas_record` | Registro CAS de antigüedad reconocida con evidencia (actualiza antigüedad e historial laboral) |
+| `employee.schedule.assign`, `employee.schedule.update` | `employee_schedule_assignment` | Asignación, cierre/ajuste de vigencia y reemplazo de horario individual (incluye cierres al usar `replaceOverlapping`) |
 | `vacation_entitlement.create` | `vacation_entitlement_version` | Nueva versión de escala de derechos anuales (`PENDING_RRHH`) |
 | `vacation_accrual.create` | `vacation_accrual_version` | Nueva versión de tasas diarias propuestas (`PENDING_RRHH`) |
 | `calendar.year.create`, `calendar.year.update` | `work_calendar` | Gestión/año laboral |

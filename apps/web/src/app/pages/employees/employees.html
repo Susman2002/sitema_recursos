@@ -17,6 +17,9 @@
   @if (error(); as message) {
     <p class="error" role="alert">{{ message }}</p>
   }
+  @if (success(); as message) {
+    <p class="success" role="status">{{ message }}</p>
+  }
 
   @if (loading()) {
     <p class="empty-state">Cargando funcionarios…</p>
@@ -138,11 +141,26 @@
       <div class="form-row">
         <div class="field">
           <label for="emp-email">Correo electrónico (opcional)</label>
-          <input pInputText id="emp-email" name="email" type="email" [(ngModel)]="form.email" />
+          <input
+            pInputText
+            id="emp-email"
+            name="email"
+            type="email"
+            maxlength="254"
+            [(ngModel)]="form.email"
+          />
         </div>
         <div class="field">
-          <label for="emp-phone">Teléfono (opcional)</label>
-          <input pInputText id="emp-phone" name="phone" [(ngModel)]="form.phone" maxlength="30" />
+          <label for="emp-phone">Teléfono (opcional, máx. 8 dígitos)</label>
+          <input
+            pInputText
+            id="emp-phone"
+            name="phone"
+            inputmode="numeric"
+            maxlength="8"
+            [(ngModel)]="form.phone"
+            (input)="onPhoneInput($event)"
+          />
         </div>
       </div>
 
@@ -166,11 +184,39 @@
         </div>
       </div>
 
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-hire-date">Fecha de ingreso</label>
-          <input pInputText id="emp-hire-date" name="hireDate" type="date" [(ngModel)]="form.hireDate" />
+      @if (form.id === null) {
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-role">Rol en el sistema</label>
+            <select id="emp-role" name="role" [(ngModel)]="form.role">
+              @for (role of accessRoles; track role) {
+                <option [value]="role">{{ roleLabel(role) }}</option>
+              }
+            </select>
+            <small class="muted">
+              Se crea el usuario con este rol; el acceso ADMIN se gestiona aparte.
+            </small>
+          </div>
+          <div class="field">
+            <label for="emp-temporary-password">Contraseña temporal</label>
+            <input
+              pInputText
+              id="emp-temporary-password"
+              name="temporaryPassword"
+              type="password"
+              autocomplete="new-password"
+              maxlength="128"
+              [(ngModel)]="form.temporaryPassword"
+            />
+            <small class="muted">
+              Mínimo 8 caracteres. El funcionario iniciará sesión con su Identificador
+              institucional y esta contraseña.
+            </small>
+          </div>
         </div>
+      }
+
+      <div class="form-row">
         <div class="field">
           <label for="emp-seniority-date">Fecha reconocida de antigüedad</label>
           <input
@@ -178,8 +224,12 @@
             id="emp-seniority-date"
             name="recognizedSeniorityDate"
             type="date"
+            [max]="maxSeniorityDate()"
             [(ngModel)]="form.recognizedSeniorityDate"
           />
+          <small class="muted">
+            Debe ser anterior al día de hoy; el historial CAS se calcula automáticamente.
+          </small>
         </div>
       </div>
 
@@ -219,7 +269,6 @@
       <div><strong>Unidad:</strong> {{ employee.departmentName }}</div>
       <div><strong>Cargo:</strong> {{ employee.position }}</div>
       <div><strong>Estado:</strong> {{ statusLabel(employee.employmentStatus) }}</div>
-      <div><strong>Ingreso:</strong> {{ employee.hireDate }}</div>
       <div><strong>Antigüedad reconocida:</strong> {{ employee.recognizedSeniorityDate }}</div>
       <div><strong>Superior vigente:</strong> {{ employee.currentSupervisor?.supervisorName ?? '—' }}</div>
       <div><strong>Correo:</strong> {{ employee.email ?? '—' }}</div>
@@ -381,6 +430,17 @@
               [(ngModel)]="scheduleAssignForm.notes"
             />
           </div>
+          <div class="checks">
+            <label for="detail-schedule-replace">
+              <input
+                id="detail-schedule-replace"
+                name="detailScheduleReplace"
+                type="checkbox"
+                [(ngModel)]="scheduleAssignForm.replaceOverlapping"
+              />
+              Reemplazar horario vigente (cierra la asignación anterior el día previo al inicio)
+            </label>
+          </div>
           <div class="actions">
             <p-button
               label="Asignar horario"
@@ -396,96 +456,55 @@
 
     @if (canReadCas()) {
       <h3 class="section-title">Historial CAS de antigüedad</h3>
+      <p class="muted">
+        Se calcula automáticamente según la fecha reconocida de antigüedad y la escala vigente; no
+        se registra manualmente.
+      </p>
       @if (detailCasError(); as message) {
         <p class="error" role="alert">{{ message }}</p>
       }
-      @if (detailCasSuccess(); as message) {
-        <p class="success" role="status">{{ message }}</p>
-      }
       @if (detailCasLoading()) {
-        <p class="empty-state">Cargando registros CAS…</p>
+        <p class="empty-state">Cargando historial CAS…</p>
       } @else if (detailCas().length === 0) {
-        <p class="empty-state">Sin registros CAS.</p>
+        <p class="empty-state">
+          Sin tramos CAS alcanzados (se requiere al menos 1 año de antigüedad).
+        </p>
       } @else {
+        @if (casSummary(); as summary) {
+          <p class="muted">{{ summary }}</p>
+        }
         <div class="table-wrap">
           <table class="data-table">
             <thead>
               <tr>
-                <th>Efectivo</th>
-                <th>Antigüedad reconocida</th>
-                <th>Evidencia</th>
-                <th>Notas</th>
-                <th>Creado</th>
+                <th>Tramo CAS</th>
+                <th>Días anuales</th>
+                <th>Vigente desde</th>
+                <th>Hasta</th>
+                <th>Estado</th>
               </tr>
             </thead>
             <tbody>
               @for (record of detailCas(); track record.id) {
                 <tr>
+                  <td>{{ record.tierLabel }}</td>
+                  <td>{{ record.annualDays }}</td>
                   <td>{{ record.effectiveDate }}</td>
-                  <td>{{ record.recognizedSeniorityDate }}</td>
-                  <td>{{ record.evidenceReference }}</td>
-                  <td>{{ record.notes ?? '—' }}</td>
-                  <td>{{ formatDateTime(record.createdAt) }}</td>
+                  <td>{{ record.endDate ?? '—' }}</td>
+                  <td>
+                    <p-tag
+                      [value]="casStatusLabel(record.status)"
+                      [severity]="record.status === 'VIGENTE' ? 'success' : 'secondary'"
+                    />
+                  </td>
                 </tr>
               }
             </tbody>
           </table>
         </div>
-      }
-      @if (canWriteCas()) {
-        <form class="form-grid" (ngSubmit)="saveCas()">
-          <div class="form-row">
-            <div class="field">
-              <label for="detail-cas-seniority">Fecha reconocida de antigüedad</label>
-              <input
-                pInputText
-                id="detail-cas-seniority"
-                name="casSeniority"
-                type="date"
-                [(ngModel)]="casForm.recognizedSeniorityDate"
-              />
-            </div>
-            <div class="field">
-              <label for="detail-cas-effective">Fecha efectiva</label>
-              <input
-                pInputText
-                id="detail-cas-effective"
-                name="casEffective"
-                type="date"
-                [(ngModel)]="casForm.effectiveDate"
-              />
-            </div>
-          </div>
-          <div class="field">
-            <label for="detail-cas-evidence">Referencia de respaldo</label>
-            <input
-              pInputText
-              id="detail-cas-evidence"
-              name="casEvidence"
-              maxlength="300"
-              [(ngModel)]="casForm.evidenceReference"
-            />
-          </div>
-          <div class="field">
-            <label for="detail-cas-notes">Notas (opcional)</label>
-            <input
-              pInputText
-              id="detail-cas-notes"
-              name="casNotes"
-              maxlength="500"
-              [(ngModel)]="casForm.notes"
-            />
-          </div>
-          <div class="actions">
-            <p-button
-              label="Registrar CAS"
-              icon="pi pi-check"
-              size="small"
-              [loading]="casSubmitting()"
-              (onClick)="saveCas()"
-            />
-          </div>
-        </form>
+        @for (warning of casWarnings(); track warning) {
+          <p class="muted">Advertencia: {{ warning }}</p>
+        }
       }
     }
   }

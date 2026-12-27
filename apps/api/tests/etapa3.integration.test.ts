@@ -152,11 +152,12 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
   const initialPolicyValueText = initialPolicyResult.rows[0]?.value_text ?? 'null';
 
   const adminEmail = `admin.${key}@etapa3.agemed.test`;
+  const adminUsername = `admin_${key}`;
   const adminHash = await hashPassword(PASSWORD);
   const adminInsert = await activePool.query<{ id: string }>(
-    `INSERT INTO users (email, first_name, last_name, password_hash)
-     VALUES ($1, 'Admin', 'Etapa3', $2) RETURNING id`,
-    [adminEmail, adminHash],
+    `INSERT INTO users (email, username, first_name, last_name, password_hash)
+     VALUES ($1, $2, 'Admin', 'Etapa3', $3) RETURNING id`,
+    [adminEmail, adminUsername, adminHash],
   );
   const adminId = must(adminInsert.rows[0], 'No se creó el admin de pruebas').id;
   createdUserIds.push(adminId);
@@ -203,15 +204,14 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
     };
   };
 
-  const login = (email: string, password: string) =>
-    request<AuthResponse>('POST', '/api/auth/login', { body: { email, password } });
+  const login = (username: string, password: string) =>
+    request<AuthResponse>('POST', '/api/auth/login', { body: { username, password } });
 
   try {
     let adminToken = '';
     let rrhhToken = '';
     let approverToken = '';
     let funcToken = '';
-    let rrhhUserId = '';
     let departmentId = '';
     let emp1Id = '';
     let emp2Id = '';
@@ -220,7 +220,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
     let emp3InstitutionalId = '';
 
     await t.test('permisos, usuarios y datos base de la Etapa 3', async () => {
-      const adminLogin = await login(adminEmail, PASSWORD);
+      const adminLogin = await login(adminUsername, PASSWORD);
       assert.equal(adminLogin.status, 200);
       adminToken = adminLogin.body.accessToken;
       assert.ok(adminLogin.body.user.permissions.includes('schedules.write'));
@@ -235,23 +235,26 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       ];
       const tokens: Record<string, string> = {};
       for (const entry of roles) {
-        const created = await request<{ id: string; permissions: string[] }>('POST', '/api/users', {
-          token: adminToken,
-          body: {
-            email: entry.email,
-            firstName: entry.code,
-            lastName: suffix,
-            password: PASSWORD,
-            roles: [entry.role],
+        const created = await request<{ id: string; username: string; permissions: string[] }>(
+          'POST',
+          '/api/users',
+          {
+            token: adminToken,
+            body: {
+              email: entry.email,
+              firstName: entry.code,
+              lastName: suffix,
+              password: PASSWORD,
+              roles: [entry.role],
+            },
           },
-        });
+        );
         assert.equal(created.status, 201);
         createdUserIds.push(created.body.id);
-        const logged = await login(entry.email, PASSWORD);
+        const logged = await login(created.body.username, PASSWORD);
         assert.equal(logged.status, 200);
         tokens[entry.code] = logged.body.accessToken;
         if (entry.code === 'rrhh') {
-          rrhhUserId = created.body.id;
           assert.ok(logged.body.user.permissions.includes('schedules.write'));
           assert.ok(logged.body.user.permissions.includes('vacation-rules.write'));
           assert.ok(logged.body.user.permissions.includes('calendar.write'));
@@ -348,8 +351,8 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
           token: adminToken,
           body: {
             institutionalId,
-            firstName: `Funcionario${index}`,
-            lastName: `Etapa3 ${suffix}`,
+            firstName: index === 1 ? 'Primero' : index === 2 ? 'Segundo' : 'Tercero',
+            lastName: 'Etapa Tres',
             departmentId,
             position: 'Analista de pruebas',
             hireDate: `2020-01-0${index}`,
@@ -629,6 +632,81 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(history.status, 200);
       assert.equal(history.body.length, 2);
 
+      const overlapWithOpen = await request<ErrorBody>(
+        'POST',
+        `/api/employees/${emp1Id}/schedules`,
+        {
+          token: rrhhToken,
+          body: { scheduleId: cont.body.id, validFrom: '2026-06-01' },
+        },
+      );
+      assert.equal(overlapWithOpen.status, 409);
+      assert.equal(overlapWithOpen.body.error.code, 'SCHEDULE_ASSIGNMENT_OVERLAP');
+
+      const replacement = await request<EmployeeScheduleAssignment>(
+        'POST',
+        `/api/employees/${emp1Id}/schedules`,
+        {
+          token: adminToken,
+          body: {
+            scheduleId: cont.body.id,
+            validFrom: '2026-06-01',
+            notes: 'Cambio de horario por ADMIN',
+            replaceOverlapping: true,
+          },
+        },
+      );
+      assert.equal(replacement.status, 201);
+      assert.equal(replacement.body.scheduleId, cont.body.id);
+      assert.equal(replacement.body.validFrom, '2026-06-01');
+      assert.equal(replacement.body.validTo, null);
+
+      const historyAfterReplacement = await request<EmployeeScheduleAssignment[]>(
+        'GET',
+        `/api/employees/${emp1Id}/schedules`,
+        { token: rrhhToken },
+      );
+      assert.equal(historyAfterReplacement.status, 200);
+      assert.equal(historyAfterReplacement.body.length, 3);
+      const closedByReplacement = must(
+        historyAfterReplacement.body.find((item) => item.id === assignment2.body.id),
+        'debe conservarse la asignación anterior cerrada',
+      );
+      assert.equal(closedByReplacement.validTo, '2026-05-31');
+
+      const replaceFutureConflict = await request<ErrorBody>(
+        'POST',
+        `/api/employees/${emp1Id}/schedules`,
+        {
+          token: adminToken,
+          body: {
+            scheduleId: disc.body.id,
+            validFrom: '2025-06-01',
+            validTo: '2026-12-31',
+            replaceOverlapping: true,
+          },
+        },
+      );
+      assert.equal(replaceFutureConflict.status, 409);
+      assert.equal(replaceFutureConflict.body.error.code, 'SCHEDULE_ASSIGNMENT_OVERLAP');
+
+      const sameDayReplacement = await request<EmployeeScheduleAssignment>(
+        'POST',
+        `/api/employees/${emp1Id}/schedules`,
+        {
+          token: adminToken,
+          body: {
+            scheduleId: disc.body.id,
+            validFrom: '2026-06-01',
+            notes: 'Reemplazo del mismo día',
+            replaceOverlapping: true,
+          },
+        },
+      );
+      assert.equal(sameDayReplacement.status, 201);
+      assert.equal(sameDayReplacement.body.id, replacement.body.id);
+      assert.equal(sameDayReplacement.body.scheduleId, disc.body.id);
+
       const inactive = await request<WorkSchedule>('POST', '/api/schedules', {
         token: rrhhToken,
         body: {
@@ -662,79 +740,112 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.ok(!list.body.some((schedule) => schedule.id === inactive.body.id));
     });
 
-    await t.test('CAS y reglas de vacaciones versionadas con vigencia futura', async () => {
-      const cas = await request<CasRecord>('POST', `/api/employees/${emp2Id}/cas-records`, {
+    await t.test('CAS automático y reglas de vacaciones versionadas con vigencia futura', async () => {
+      const manualCas = await request<ErrorBody>('POST', `/api/employees/${emp2Id}/cas-records`, {
         token: rrhhToken,
         body: {
           recognizedSeniorityDate: '2010-01-15',
           effectiveDate: '2025-01-02',
           evidenceReference: `CAS-EVIDENCIA-${suffix}`,
-          notes: 'Registro CAS de prueba',
+          notes: 'Intento de registro manual',
         },
       });
-      assert.equal(cas.status, 201);
-      assert.equal(cas.body.employeeId, emp2Id);
-      assert.equal(cas.body.recognizedSeniorityDate, '2010-01-15');
-      assert.equal(cas.body.createdBy, rrhhUserId);
-
-      const duplicateCas = await request<ErrorBody>('POST', `/api/employees/${emp2Id}/cas-records`, {
-        token: rrhhToken,
-        body: {
-          recognizedSeniorityDate: '2010-01-15',
-          effectiveDate: '2025-01-02',
-          evidenceReference: `CAS-EVIDENCIA-${suffix}`,
-        },
-      });
-      assert.equal(duplicateCas.status, 409);
-      assert.equal(duplicateCas.body.error.code, 'CAS_DUPLICATE');
-
-      const invalidCas = await request<ErrorBody>('POST', `/api/employees/${emp2Id}/cas-records`, {
-        token: rrhhToken,
-        body: {
-          recognizedSeniorityDate: '2010-01-15',
-          effectiveDate: '2025-01-02',
-          evidenceReference: '',
-        },
-      });
-      assert.equal(invalidCas.status, 400);
+      assert.equal(manualCas.status, 405);
+      assert.equal(manualCas.body.error.code, 'CAS_MANUAL_DISABLED');
 
       const missingEmployeeCas = await request<ErrorBody>(
-        'POST',
+        'GET',
         `/api/employees/${randomUUID()}/cas-records`,
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: '2010-01-15',
-            effectiveDate: '2025-01-02',
-            evidenceReference: 'EVIDENCIA-X',
-          },
-        },
+        { token: rrhhToken },
       );
       assert.equal(missingEmployeeCas.status, 404);
       assert.equal(missingEmployeeCas.body.error.code, 'EMPLOYEE_NOT_FOUND');
 
-      const employee = await request<Employee>('GET', `/api/employees/${emp2Id}`, {
-        token: rrhhToken,
-      });
-      assert.equal(employee.status, 200);
-      assert.equal(employee.body.recognizedSeniorityDate, '2010-01-15');
-      const history = await request<{ notes: string | null }[]>(
+      const invalidAsOf = await request<ErrorBody>(
         'GET',
-        `/api/employees/${emp2Id}/history`,
+        `/api/employees/${emp2Id}/cas-records?asOfDate=2026-02-30`,
         { token: rrhhToken },
       );
-      assert.equal(history.status, 200);
-      assert.ok(
-        history.body.some(
-          (record) =>
-            record.notes?.includes('antigüedad') && record.notes?.includes('CAS') === true,
-        ),
+      assert.equal(invalidAsOf.status, 400);
+
+      const casBeforeFirstYear = await request<CasRecord[]>(
+        'GET',
+        `/api/employees/${emp2Id}/cas-records?asOfDate=2021-01-01`,
+        { token: rrhhToken },
       );
-      const casList = await request<CasRecord[]>('GET', `/api/employees/${emp2Id}/cas-records`, {
+      assert.equal(casBeforeFirstYear.status, 200);
+      assert.equal(casBeforeFirstYear.body.length, 0);
+
+      const casAtOneYear = await request<CasRecord[]>(
+        'GET',
+        `/api/employees/${emp2Id}/cas-records?asOfDate=2021-01-02`,
+        { token: rrhhToken },
+      );
+      assert.equal(casAtOneYear.status, 200);
+      assert.equal(casAtOneYear.body.length, 1);
+      const firstTier = must(casAtOneYear.body[0], 'debe existir tramo CAS 1 a 2');
+      assert.equal(firstTier.employeeId, emp2Id);
+      assert.equal(firstTier.recognizedSeniorityDate, '2020-01-02');
+      assert.equal(firstTier.tierLabel, 'CAS 1 a 2');
+      assert.equal(firstTier.annualDays, '15');
+      assert.equal(firstTier.effectiveDate, '2021-01-02');
+      assert.equal(firstTier.endDate, '2022-01-01');
+      assert.equal(firstTier.status, 'VIGENTE');
+      assert.equal(firstTier.completedYears, 1);
+      assert.equal(firstTier.minYears, 1);
+      assert.equal(firstTier.maxYears, 2);
+      assert.equal(firstTier.ruleStatus, 'PENDING_RRHH');
+      assert.ok(firstTier.warnings.some((warning) => warning.includes('#12')));
+
+      const casAtTwoYears = await request<CasRecord[]>(
+        'GET',
+        `/api/employees/${emp2Id}/cas-records?asOfDate=2022-01-02`,
+        { token: rrhhToken },
+      );
+      assert.equal(casAtTwoYears.status, 200);
+      assert.equal(casAtTwoYears.body.length, 2);
+      const secondTier = must(casAtTwoYears.body[0], 'debe existir tramo CAS 2 a 5');
+      assert.equal(secondTier.tierLabel, 'CAS 2 a 5');
+      assert.equal(secondTier.annualDays, '20');
+      assert.equal(secondTier.effectiveDate, '2022-01-02');
+      assert.equal(secondTier.endDate, '2025-01-01');
+      assert.equal(secondTier.status, 'VIGENTE');
+      assert.equal(secondTier.completedYears, 2);
+      const closedFirstTier = must(casAtTwoYears.body[1], 'debe conservarse tramo CAS 1 a 2');
+      assert.equal(closedFirstTier.tierLabel, 'CAS 1 a 2');
+      assert.equal(closedFirstTier.status, 'FINALIZADO');
+      assert.equal(closedFirstTier.effectiveDate, '2021-01-02');
+      assert.equal(closedFirstTier.endDate, '2022-01-01');
+
+      const correctedEmployee = await request<Employee>('PATCH', `/api/employees/${emp2Id}`, {
         token: rrhhToken,
+        body: { recognizedSeniorityDate: '2010-01-15' },
       });
-      assert.equal(casList.status, 200);
-      assert.equal(casList.body.length, 1);
+      assert.equal(correctedEmployee.status, 200);
+      assert.equal(correctedEmployee.body.recognizedSeniorityDate, '2010-01-15');
+
+      const casAfterCorrection = await request<CasRecord[]>(
+        'GET',
+        `/api/employees/${emp2Id}/cas-records?asOfDate=2026-12-31`,
+        { token: rrhhToken },
+      );
+      assert.equal(casAfterCorrection.status, 200);
+      assert.deepEqual(
+        casAfterCorrection.body.map((record) => ({
+          tierLabel: record.tierLabel,
+          annualDays: record.annualDays,
+          status: record.status,
+        })),
+        [
+          { tierLabel: 'CAS 10 o más', annualDays: '30', status: 'VIGENTE' },
+          { tierLabel: 'CAS 5 a 10', annualDays: '30', status: 'FINALIZADO' },
+          { tierLabel: 'CAS 2 a 5', annualDays: '20', status: 'FINALIZADO' },
+          { tierLabel: 'CAS 1 a 2', annualDays: '15', status: 'FINALIZADO' },
+        ],
+      );
+      assert.equal(casAfterCorrection.body[0]?.completedYears, 16);
+      assert.equal(casAfterCorrection.body[0]?.effectiveDate, '2020-01-15');
+      assert.equal(casAfterCorrection.body[0]?.endDate, null);
 
       const baseEntitlements = await request<VacationEntitlementVersion[]>(
         'GET',
@@ -1915,7 +2026,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       for (const expected of [
         'schedule.create',
         'employee.schedule.assign',
-        'cas.create',
+        'employee.schedule.update',
         'vacation_entitlement.create',
         'vacation_accrual.create',
         'calendar.settings.update',

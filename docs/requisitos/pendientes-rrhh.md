@@ -3,7 +3,7 @@
 Ninguna regla de esta lista debe implementarse como norma definitiva ni resolverse por inferencia.
 Mientras estén pendientes, la funcionalidad dependiente queda **desactivada, bloqueada o configurable sin valor por defecto**.
 
-**Última actualización:** 23 de diciembre de 2026 (revisión de cierre de Etapa 5)
+**Última actualización:** 27 de diciembre de 2026 (revisión funcional de CAS automático y horarios)
 
 | # | Tema pendiente | Fuente | Efecto si no se confirma | Manejo actual / previsto |
 | --- | --- | --- | --- | --- |
@@ -17,8 +17,8 @@ Mientras estén pendientes, la funcionalidad dependiente queda **desactivada, bl
 | 8 | Plazos y reglas adicionales de reprogramación (varias pendientes, motivos, límites) | AGENTS §12, §15.6; Plan §12.8 | Faltan validaciones de plazo | Flujo base directo a RRHH con motivo obligatorio y parámetros configurables cuando se definan. **Etapa 5:** al reservar una vacación a cuenta se crea la obligación `PENDIENTE`; todavía no existe el flujo de solicitud/aprobación de reprogramación ni sus plazos. |
 | 9 | Contenido y política institucional final del QR | AGENTS §13, §15.7; Plan §5.7, §12.9 | No se puede emitir el QR definitivo | Propuesta: token aleatorio no predecible + página de verificación con datos mínimos, sin CI ni datos personales en claro. No emitir datos personales por defecto; validar antes de producción. **Etapa 5:** no se asigna correlativo ni QR; corresponden a la Etapa 7. |
 | 10 | Columnas, formato y documentación de respaldo para la carga histórica de saldos iniciales | AGENTS §15.9; Plan §12.10 | No se puede importar saldos reales | **Preview + commit atómico** implementados con formato técnico provisional `TECHNICAL_PROVISIONAL_V1` (`formatPending: true`) y validaciones de funcionario, gestión, saldo, arrastre y evidencia. El commit exige `authorizationReference` y falla completo (`422`) ante cualquier error; el formato oficial sigue pendiente y no se cargan saldos reales hasta recibir la planilla oficial. **Etapa 4:** la importación rechaza gestiones cerradas (`409 YEAR_CLOSED`), el preview detecta arrastres de cierre existentes (`YEAR_CARRYOVER_EXISTS`) y los movimientos usan claves idempotentes determinísticas (`initial_balance:<importId>:<employeeId>:SALDO_INICIAL|ARRASTRE_INICIAL`). |
-| 11 | Antigüedad menor a 1 año (sin derecho definido) y límite de acumulación entre gestiones | AGENTS §6; Plan §12.11 | No se puede asignar derecho a funcionarios nuevos ni topar acumulación | No otorgar días a antigüedad < 1 año sin confirmación; conservar arrastre sin tope automático. |
-| 12 | Norma institucional que respalda la escala de vacaciones (15 / 20 / 30 días) | Plan §12.12 | Falta respaldo formal | Tramos configurables con vigencia e historial; registrar fuente, fecha y responsable al aprobar. |
+| 11 | Antigüedad menor a 1 año (sin derecho definido) y límite de acumulación entre gestiones | AGENTS §6; Plan §12.11 | No se puede asignar derecho a funcionarios nuevos ni topar acumulación | No otorgar días a antigüedad < 1 año sin confirmación; conservar arrastre sin tope automático. **Revisión (27/12/2026):** el historial CAS calculado devuelve `[]` mientras la antigüedad cumplida sea menor a 1 año. |
+| 12 | Norma institucional que respalda la escala de vacaciones (15 / 20 / 30 días) | Plan §12.12 | Falta respaldo formal | Tramos configurables con vigencia e historial; registrar fuente, fecha y responsable al aprobar. **Revisión (27/12/2026):** el historial CAS se calcula automáticamente con los tramos vigentes y advierte cuando la versión está `PENDING_RRHH`; la aprobación formal de la escala sigue pendiente. |
 
 ## Notas de seguimiento
 
@@ -59,6 +59,10 @@ Mientras estén pendientes, la funcionalidad dependiente queda **desactivada, bl
   obligación de reprogramación sin flujo completo (#8), QR no emitido (#9), formato histórico
   provisional (#10), antigüedad < 1 año/tope de acumulación (#11) y norma institucional pendiente
   (#12). Tampoco se implementaron correlativo ni QR (Etapa 7).
+- **Revisión funcional (27/12/2026):** el historial CAS pasó a calcularse automáticamente desde la
+  antigüedad reconocida y la escala vigente (el registro manual quedó deshabilitado con `405
+  CAS_MANUAL_DISABLED`); no se resolvió ni activó ninguno de los 12 pendientes. La advertencia de
+  escala `PENDING_RRHH` (#12) se mantiene visible en el historial CAS.
 - **Pendiente #5 (organigrama, máxima autoridad y suplencias):** la jerarquía se modeló con
   vigencias e historial y se cargaron datos **ficticios** de desarrollo; no se implementaron
   suplencias, delegaciones ni aprobador de la máxima autoridad. La definición oficial del

@@ -11,6 +11,7 @@ import { apiErrorMessage } from '../../core/http-error';
 
 interface UserForm {
   id: string | null;
+  username: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -22,6 +23,7 @@ interface UserForm {
 function emptyForm(): UserForm {
   return {
     id: null,
+    username: '',
     email: '',
     firstName: '',
     lastName: '',
@@ -81,6 +83,7 @@ export class UsersPage implements OnInit {
   protected openEdit(user: UserSummary): void {
     this.form = {
       id: user.id,
+      username: user.username,
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
@@ -106,6 +109,7 @@ export class UsersPage implements OnInit {
     if (this.submitting()) {
       return;
     }
+    const username = this.form.username.trim();
     const firstName = this.form.firstName.trim();
     const lastName = this.form.lastName.trim();
     const email = this.form.email.trim();
@@ -113,11 +117,15 @@ export class UsersPage implements OnInit {
       this.formError.set('Complete nombres, apellidos y correo electrónico.');
       return;
     }
+    const editingId = this.form.id;
+    if (editingId && !username) {
+      this.formError.set('Ingrese el nombre de usuario.');
+      return;
+    }
     if (this.form.roles.length === 0) {
       this.formError.set('Seleccione al menos un rol.');
       return;
     }
-    const editingId = this.form.id;
     if (!editingId && this.form.password.length < 8) {
       this.formError.set('La contraseña inicial debe tener al menos 8 caracteres.');
       return;
@@ -128,6 +136,7 @@ export class UsersPage implements OnInit {
 
     const request$ = editingId
       ? this.api.patch<UserSummary>(`/users/${editingId}`, {
+          username,
           firstName,
           lastName,
           roles: this.form.roles,

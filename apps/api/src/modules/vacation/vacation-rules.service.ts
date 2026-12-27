@@ -77,7 +77,7 @@ interface HolidaySimRow {
   is_official: boolean;
 }
 
-const ENTITLEMENT_PENDING_WARNING =
+export const ENTITLEMENT_PENDING_WARNING =
   'La escala de derechos está marcada como PENDING_RRHH; el respaldo institucional está pendiente (#12).';
 
 const ACCRUAL_WARNINGS = [

@@ -56,6 +56,41 @@ export function optionalString(
   return trimmed;
 }
 
+const PERSON_NAME_PATTERN = /^[\p{L} ]+$/u;
+
+export function requiredPersonName(value: unknown, field: string): string {
+  const name = requiredString(value, field, { max: 100 });
+  if (!PERSON_NAME_PATTERN.test(name)) {
+    throw badRequest(`El campo ${field} solo debe contener letras y espacios`);
+  }
+  return name;
+}
+
+const PHONE_PATTERN = /^\d{1,8}$/;
+
+export function optionalPhone(value: unknown, field = 'phone'): string | null | undefined {
+  const phone = optionalString(value, field, { max: 50 });
+  if (phone === undefined || phone === null) {
+    return phone;
+  }
+  if (!PHONE_PATTERN.test(phone)) {
+    throw badRequest(`El campo ${field} solo puede contener números y un máximo de 8 dígitos`);
+  }
+  return phone;
+}
+
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,49}$/;
+
+export function requiredUsername(value: unknown, field = 'username'): string {
+  const username = requiredString(value, field, { max: 50 }).toLowerCase();
+  if (!USERNAME_PATTERN.test(username)) {
+    throw badRequest(
+      `El campo ${field} debe tener entre 2 y 50 caracteres y solo usar letras minúsculas, números, punto, guion o guion bajo`,
+    );
+  }
+  return username;
+}
+
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function requiredEmail(value: unknown, field = 'email'): string {

@@ -77,14 +77,20 @@ Elimina físicamente un horario **solo si no tiene asignaciones**; si las tiene 
 | `POST` | `/api/employees/:id/schedules` | `schedules.write` | `201 EmployeeScheduleAssignment` |
 | `PATCH` | `/api/employees/:id/schedules/:assignmentId` | `schedules.write` | `200 EmployeeScheduleAssignment` |
 
-- `POST`: body `{ "scheduleId": "uuid", "validFrom": "2026-01-01", "validTo": null, "notes": "..." }`.
+- `POST`: body `{ "scheduleId": "uuid", "validFrom": "2026-01-01", "validTo": null, "notes": "...", "replaceOverlapping": false }`.
   - Funcionario existente (`404 EMPLOYEE_NOT_FOUND`), horario existente (`400 SCHEDULE_NOT_FOUND`) y activo (`400 SCHEDULE_INACTIVE`).
   - `validTo` debe ser `null` o mayor/igual a `validFrom`.
-  - No se permite superposición de vigencias del mismo funcionario (`409 SCHEDULE_ASSIGNMENT_OVERLAP`); la comprobación se realiza con bloqueo `FOR UPDATE` del funcionario dentro de la transacción.
+  - `replaceOverlapping` es booleano opcional (`false` por defecto). La comprobación de superposición se realiza con bloqueo `FOR UPDATE` del funcionario dentro de la transacción.
+  - Con `replaceOverlapping = false`, cualquier superposición con una asignación existente del mismo funcionario responde `409 SCHEDULE_ASSIGNMENT_OVERLAP`.
+  - Con `replaceOverlapping = true` (cambio de horario autorizado para `ADMIN`/`RRHH`):
+    - Las asignaciones superpuestas que inician antes de `validFrom` se cierran con `valid_to = validFrom - 1` en la misma transacción y se audita `employee.schedule.update` por cada cierre.
+    - Si existe una asignación superpuesta que inicia el mismo día (`valid_from = validFrom`), se reemplaza en sitio (conserva su `id` y actualiza `schedule_id`, `valid_to` y `notes`) para respetar la unicidad por `(employee_id, valid_from)`.
+    - Si existe una asignación superpuesta que inicia después de `validFrom`, se rechaza con `409 SCHEDULE_ASSIGNMENT_OVERLAP` (no se altera historial futuro).
+    - El alta/reemplazo se audita con `employee.schedule.assign` e incluye `replaceOverlapping` en el detalle.
 - `PATCH`: body `{ "validTo": "2026-06-30", "notes": "..." }` (al menos un campo). Permite cerrar o ajustar la vigencia (`null` la deja abierta), validando que no se superponga con otra asignación. No sobrescribe el historial de asignaciones previas.
 - Las asignaciones son historial administrativo; no generan marcaciones ni asistencia.
 
 ## 4. Auditoría y errores
 
-- Acciones auditadas: `schedule.create`, `schedule.update`, `schedule.delete`, `employee.schedule.assign`, `employee.schedule.update` (con campos modificados; sin datos personales innecesarios).
+- Acciones auditadas: `schedule.create`, `schedule.update`, `schedule.delete`, `employee.schedule.assign`, `employee.schedule.update` (con campos modificados; incluye cierres por reemplazo de horario; sin datos personales innecesarios).
 - Errores comunes: `400 VALIDATION_ERROR`, `401 TOKEN_*`, `403 FORBIDDEN`, `404 SCHEDULE_NOT_FOUND` / `EMPLOYEE_NOT_FOUND` / `SCHEDULE_ASSIGNMENT_NOT_FOUND`, `409 SCHEDULE_CODE_EXISTS` / `SCHEDULE_IN_USE` / `SCHEDULE_ASSIGNMENT_OVERLAP`.

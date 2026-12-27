@@ -14,6 +14,7 @@ if (!config.databaseUrl) {
 }
 
 interface DemoUser {
+  username: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -23,6 +24,7 @@ interface DemoUser {
 
 const DEMO_USERS: DemoUser[] = [
   {
+    username: 'aquispe',
     email: 'admin@agemed.test',
     firstName: 'Ana María',
     lastName: 'Quispe Rojas',
@@ -30,6 +32,7 @@ const DEMO_USERS: DemoUser[] = [
     password: 'Demo-Admin-2026!',
   },
   {
+    username: 'cvargas',
     email: 'rrhh@agemed.test',
     firstName: 'Carla Patricia',
     lastName: 'Vargas Soliz',
@@ -37,6 +40,7 @@ const DEMO_USERS: DemoUser[] = [
     password: 'Demo-RRHH-2026!',
   },
   {
+    username: 'dmartinez',
     email: 'aprobador@agemed.test',
     firstName: 'Diego Andrés',
     lastName: 'Martínez Pérez',
@@ -44,6 +48,7 @@ const DEMO_USERS: DemoUser[] = [
     password: 'Demo-Apro-2026!',
   },
   {
+    username: 'mflores',
     email: 'funcionario@agemed.test',
     firstName: 'María José',
     lastName: 'Flores Gutiérrez',
@@ -51,6 +56,7 @@ const DEMO_USERS: DemoUser[] = [
     password: 'Demo-Func-2026!',
   },
   {
+    username: 'jramos',
     email: 'funcionario2@agemed.test',
     firstName: 'Juan Carlos',
     lastName: 'Ramos Ortiz',
@@ -178,10 +184,10 @@ async function ensureUser(client: PoolClient, user: DemoUser, actorId: string | 
   if (!userId) {
     const passwordHash = await hashPassword(user.password);
     const inserted = await client.query<{ id: string }>(
-      `INSERT INTO users (email, first_name, last_name, password_hash, created_by, updated_by)
-       VALUES ($1, $2, $3, $4, $5, $5)
+      `INSERT INTO users (email, username, first_name, last_name, password_hash, created_by, updated_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $6)
        RETURNING id`,
-      [user.email, user.firstName, user.lastName, passwordHash, actorId],
+      [user.email, user.username, user.firstName, user.lastName, passwordHash, actorId],
     );
     userId = inserted.rows[0]?.id;
     if (!userId) {
@@ -409,7 +415,8 @@ async function run(): Promise<void> {
         );
       }
 
-      // --- Etapa 3: horarios, asignaciones, CAS y calendario demo (solo desarrollo) ---
+      // --- Etapa 3: horarios, asignaciones y calendario demo (solo desarrollo) ---
+      // El historial CAS se calcula automáticamente; no se insertan registros manuales.
       const actorId = userIds.get(adminUser.email) ?? null;
       const scheduleIds = new Map<string, string>();
       for (const schedule of DEMO_SCHEDULES) {
@@ -475,30 +482,6 @@ async function run(): Promise<void> {
         );
       }
 
-      for (const employee of DEMO_EMPLOYEES) {
-        const employeeId = employeeIds.get(employee.institutionalId);
-        if (!employeeId) continue;
-        const existing = await client.query(
-          'SELECT 1 FROM cas_records WHERE employee_id = $1 LIMIT 1',
-          [employeeId],
-        );
-        if (existing.rowCount && existing.rowCount > 0) continue;
-        await client.query(
-          `INSERT INTO cas_records (
-             employee_id, recognized_seniority_date, effective_date,
-             evidence_reference, notes, created_by
-           )
-           VALUES ($1, $2, $3, $4, 'Registro CAS ficticio de desarrollo', $5)`,
-          [
-            employeeId,
-            employee.recognizedSeniorityDate,
-            employee.hireDate,
-            `SEED-DEMO-CAS-${employee.institutionalId}`,
-            actorId,
-          ],
-        );
-      }
-
       const calendarYearIds = new Map<number, string>();
       for (const year of [2026, 2027]) {
         const existing = await client.query<{ id: string }>(
@@ -542,7 +525,7 @@ async function run(): Promise<void> {
     console.log('[seed] Semillas de desarrollo aplicadas (idempotente).');
     console.log('[seed] Usuarios demo creados (solo desarrollo, dominio .test):');
     for (const user of DEMO_USERS) {
-      console.log(`[seed]   ${user.email} (${user.role})`);
+      console.log(`[seed]   ${user.username} / ${user.email} (${user.role})`);
     }
     console.log('[seed] Credenciales demo documentadas en docs/operacion/base-de-datos-local.md');
   } finally {

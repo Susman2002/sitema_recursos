@@ -9,6 +9,7 @@ export interface AuthUserRecord extends AuthUser {
 
 interface AuthUserRow {
   id: string;
+  username: string;
   email: string;
   first_name: string;
   last_name: string;
@@ -23,6 +24,7 @@ interface AuthUserRow {
 const AUTH_USER_SELECT = `
   SELECT
     u.id,
+    u.username,
     u.email,
     u.first_name,
     u.last_name,
@@ -50,6 +52,7 @@ const AUTH_USER_SELECT = `
 function mapAuthUser(row: AuthUserRow): AuthUserRecord {
   return {
     id: row.id,
+    username: row.username,
     email: row.email,
     firstName: row.first_name,
     lastName: row.last_name,
@@ -62,13 +65,13 @@ function mapAuthUser(row: AuthUserRow): AuthUserRecord {
   };
 }
 
-export async function findAuthUserByEmail(
+export async function findAuthUserByUsername(
   db: Db,
-  email: string,
+  username: string,
 ): Promise<AuthUserRecord | null> {
   const result = await db.query<AuthUserRow>(
-    `${AUTH_USER_SELECT} WHERE lower(u.email) = lower($1)`,
-    [email],
+    `${AUTH_USER_SELECT} WHERE lower(u.username) = lower($1)`,
+    [username],
   );
   const row = result.rows[0];
   return row ? mapAuthUser(row) : null;
@@ -83,6 +86,7 @@ export async function findAuthUserById(db: Db, userId: string): Promise<AuthUser
 export function toAuthUser(record: AuthUserRecord): AuthUser {
   return {
     id: record.id,
+    username: record.username,
     email: record.email,
     firstName: record.firstName,
     lastName: record.lastName,

@@ -31,6 +31,15 @@ export type RoleCode = 'ADMIN' | 'RRHH' | 'APROBADOR' | 'FUNCIONARIO';
 
 export const ROLE_CODES: readonly RoleCode[] = ['ADMIN', 'RRHH', 'APROBADOR', 'FUNCIONARIO'];
 
+/** Roles que pueden asignarse al crear el acceso de un funcionario (nunca ADMIN). */
+export type EmployeeAccessRole = Exclude<RoleCode, 'ADMIN'>;
+
+export const EMPLOYEE_ACCESS_ROLES: readonly EmployeeAccessRole[] = [
+  'RRHH',
+  'APROBADOR',
+  'FUNCIONARIO',
+];
+
 export type PermissionCode =
   | 'users.manage'
   | 'audit.read'
@@ -64,6 +73,7 @@ export interface RoleSummary {
 
 export interface AuthUser {
   id: string;
+  username: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -73,7 +83,7 @@ export interface AuthUser {
 }
 
 export interface LoginRequest {
-  email: string;
+  username: string;
   password: string;
 }
 
@@ -91,6 +101,7 @@ export interface ChangePasswordRequest {
 
 export interface UserSummary {
   id: string;
+  username: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -111,6 +122,7 @@ export interface CreateUserRequest {
 }
 
 export interface UpdateUserRequest {
+  username?: string;
   firstName?: string;
   lastName?: string;
   active?: boolean;
@@ -180,10 +192,15 @@ export interface CreateEmployeeRequest {
   phone?: string | null;
   departmentId: string;
   position: string;
-  hireDate: string;
+  /** Dato administrativo legado; si se omite se inicializa con recognizedSeniorityDate. */
+  hireDate?: string;
   recognizedSeniorityDate: string;
   employmentStatus?: EmploymentStatus;
   userId?: string | null;
+  /** Rol inicial del acceso; debe enviarse junto con temporaryPassword. */
+  role?: EmployeeAccessRole;
+  /** Contraseña temporal inicial; el login usa institutionalId en minúsculas como username. */
+  temporaryPassword?: string;
 }
 
 export interface UpdateEmployeeRequest {
@@ -341,12 +358,16 @@ export interface CreateScheduleAssignmentRequest {
   validFrom: string;
   validTo?: string | null;
   notes?: string | null;
+  /** Si es true, cierra las asignaciones anteriores el día previo a validFrom dentro de la misma transacción. */
+  replaceOverlapping?: boolean;
 }
 
 export interface UpdateScheduleAssignmentRequest {
   validTo?: string | null;
   notes?: string | null;
 }
+
+export type CasTierStatus = 'VIGENTE' | 'FINALIZADO';
 
 export interface CasRecord {
   id: string;
@@ -355,17 +376,18 @@ export interface CasRecord {
   employeeName: string;
   recognizedSeniorityDate: string;
   effectiveDate: string;
-  evidenceReference: string;
-  notes: string | null;
-  createdAt: string;
-  createdBy: string | null;
-}
-
-export interface CreateCasRecordRequest {
-  recognizedSeniorityDate: string;
-  effectiveDate: string;
-  evidenceReference: string;
-  notes?: string | null;
+  endDate: string | null;
+  asOfDate: string;
+  completedYears: number;
+  minYears: number;
+  maxYears: number | null;
+  tierLabel: string;
+  annualDays: string;
+  status: CasTierStatus;
+  versionId: string;
+  versionNumber: number;
+  ruleStatus: VacationRuleStatus;
+  warnings: string[];
 }
 
 export type VacationRuleStatus = 'PENDING_RRHH' | 'CONFIRMED';

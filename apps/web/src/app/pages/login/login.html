@@ -8,14 +8,17 @@
   <p-card header="Iniciar sesión">
     <form class="form-grid" (ngSubmit)="submit()">
       <div class="field">
-        <label for="login-email">Correo electrónico</label>
+        <label for="login-username">Usuario o identificador</label>
         <input
           pInputText
-          id="login-email"
-          name="email"
-          type="email"
+          id="login-username"
+          name="username"
+          type="text"
           autocomplete="username"
-          [(ngModel)]="email"
+          autocapitalize="none"
+          spellcheck="false"
+          placeholder="Nombre de usuario o identificador institucional"
+          [(ngModel)]="username"
         />
       </div>
 

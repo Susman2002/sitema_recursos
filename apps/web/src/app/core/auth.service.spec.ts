@@ -12,6 +12,7 @@ import { AuthService } from './auth.service';
 
 const DEMO_USER: AuthUser = {
   id: '11111111-1111-4111-8111-111111111111',
+  username: 'mflores',
   email: 'funcionario@agemed.test',
   firstName: 'María José',
   lastName: 'Flores Gutiérrez',
@@ -49,20 +50,20 @@ describe('AuthService e interceptor', () => {
 
   it('inicia sesión, guarda el token en memoria y expone permisos', () => {
     let receivedUser = '';
-    service.login({ email: DEMO_USER.email, password: 'Clave-Prueba-2026!' }).subscribe((user) => {
-      receivedUser = user.email;
+    service.login({ username: DEMO_USER.username, password: 'Clave-Prueba-2026!' }).subscribe((user) => {
+      receivedUser = user.username;
     });
 
     const request = httpMock.expectOne('/api/auth/login');
     expect(request.request.method).toBe('POST');
     expect(request.request.withCredentials).toBe(true);
     expect(request.request.body).toEqual({
-      email: DEMO_USER.email,
+      username: DEMO_USER.username,
       password: 'Clave-Prueba-2026!',
     });
     request.flush(authResponse('token-1'));
 
-    expect(receivedUser).toBe(DEMO_USER.email);
+    expect(receivedUser).toBe(DEMO_USER.username);
     expect(service.isAuthenticated()).toBe(true);
     expect(service.accessToken()).toBe('token-1');
     expect(service.hasPermission('employees.read.scope')).toBe(true);
@@ -71,7 +72,7 @@ describe('AuthService e interceptor', () => {
   });
 
   it('adjunta el token y renueva sesión una sola vez ante un 401', () => {
-    service.login({ email: DEMO_USER.email, password: 'Clave-Prueba-2026!' }).subscribe();
+    service.login({ username: DEMO_USER.username, password: 'Clave-Prueba-2026!' }).subscribe();
     httpMock.expectOne('/api/auth/login').flush(authResponse('token-1'));
 
     let result: unknown;
@@ -103,7 +104,7 @@ describe('AuthService e interceptor', () => {
 
   it('cierra sesión, limpia el estado y navega al login', () => {
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
-    service.login({ email: DEMO_USER.email, password: 'Clave-Prueba-2026!' }).subscribe();
+    service.login({ username: DEMO_USER.username, password: 'Clave-Prueba-2026!' }).subscribe();
     httpMock.expectOne('/api/auth/login').flush(authResponse('token-1'));
 
     service.logout().subscribe();

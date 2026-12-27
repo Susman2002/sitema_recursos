@@ -17,7 +17,12 @@ import {
   requiredEmail,
   requiredEnum,
   requiredUuid,
+  requiredUsername,
 } from '../src/shared/validation.js';
+import {
+  buildUsernameBase,
+  pickAvailableUsername,
+} from '../src/modules/users/username.js';
 
 const SECRET = 'secreto-de-prueba-con-mas-de-32-caracteres-123456';
 
@@ -122,4 +127,22 @@ test('validación manual de entradas', () => {
   assert.equal(optionalLimit('25'), 25);
   assert.throws(() => optionalLimit('0'));
   assert.throws(() => optionalLimit('999'));
+});
+
+test('nickname: generación, sufijos y validación', () => {
+  assert.equal(buildUsernameBase('José', 'Tapia'), 'jtapia');
+  assert.equal(buildUsernameBase('María José', 'Flores Gutiérrez'), 'mflores');
+  assert.equal(buildUsernameBase('  Diego Andrés ', ' Martínez Pérez '), 'dmartinez');
+  assert.equal(buildUsernameBase('Ángel', 'Núñez'), 'anunez');
+  assert.equal(buildUsernameBase('!!!', '???'), 'usuario');
+  assert.equal(pickAvailableUsername('jtapia', []), 'jtapia');
+  assert.equal(pickAvailableUsername('jtapia', ['jtapia']), 'jtapia2');
+  assert.equal(pickAvailableUsername('jtapia', ['JTAPIA', 'jtapia2']), 'jtapia3');
+
+  assert.equal(requiredUsername('  MFLores '), 'mflores');
+  assert.equal(requiredUsername('usuario_1.prueba-x'), 'usuario_1.prueba-x');
+  assert.throws(() => requiredUsername('a'));
+  assert.throws(() => requiredUsername('con espacio'));
+  assert.throws(() => requiredUsername('correo@agemed.test'));
+  assert.throws(() => requiredUsername('a'.repeat(51)));
 });

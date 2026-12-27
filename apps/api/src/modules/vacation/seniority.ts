@@ -1,4 +1,4 @@
-import { parseIsoDateUtc } from '../../shared/dates.js';
+import { formatDateUtc, parseIsoDateUtc } from '../../shared/dates.js';
 
 export interface EntitlementRangeLike {
   minYears: number;
@@ -18,6 +18,23 @@ export function completedYears(recognizedDate: string, asOfDate: string): number
     years -= 1;
   }
   return Math.max(0, years);
+}
+
+/**
+ * Fecha en la que se cumple el aniversario `years` según la misma semántica de
+ * `completedYears`: si la fecha reconocida es 29 de febrero, en años no bisiestos
+ * el aniversario se alcanza el 1 de marzo.
+ */
+export function anniversaryDateIso(recognizedDate: string, years: number): string {
+  const recognized = parseIsoDateUtc(recognizedDate, 'recognizedSeniorityDate');
+  const target = new Date(
+    Date.UTC(
+      recognized.getUTCFullYear() + years,
+      recognized.getUTCMonth(),
+      recognized.getUTCDate(),
+    ),
+  );
+  return formatDateUtc(target);
 }
 
 export function findEntitlementRange<T extends EntitlementRangeLike>(

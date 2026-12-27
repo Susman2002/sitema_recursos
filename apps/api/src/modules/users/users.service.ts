@@ -8,6 +8,7 @@ import type { Pool } from 'pg';
 import {
   isUniqueViolation,
   queryOne,
+  uniqueViolationConstraint,
   withTransaction,
   type Db,
 } from '../../database/pool.js';
@@ -19,11 +20,14 @@ import {
   requiredBoolean,
   requiredEmail,
   requiredString,
+  requiredUsername,
 } from '../../shared/validation.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { buildUsernameBase, pickAvailableUsername } from './username.js';
 
 interface UserRow {
   id: string;
+  username: string;
   email: string;
   first_name: string;
   last_name: string;
@@ -38,6 +42,7 @@ interface UserRow {
 const USER_SELECT = `
   SELECT
     u.id,
+    u.username,
     u.email,
     u.first_name,
     u.last_name,
@@ -58,6 +63,7 @@ const USER_SELECT = `
 function mapUser(row: UserRow): UserSummary {
   return {
     id: row.id,
+    username: row.username,
     email: row.email,
     firstName: row.first_name,
     lastName: row.last_name,
@@ -148,11 +154,24 @@ export class UsersService {
           throw badRequest('Uno de los roles indicados no existe');
         }
 
+        const usernameBase = buildUsernameBase(firstName, lastName);
+        await client.query('SELECT pg_advisory_xact_lock(hashtext($1)::bigint)', [
+          `username:${usernameBase}`,
+        ]);
+        const takenResult = await client.query<{ username: string }>(
+          'SELECT lower(username) AS username FROM users WHERE lower(username) LIKE $1',
+          [`${usernameBase}%`],
+        );
+        const username = pickAvailableUsername(
+          usernameBase,
+          takenResult.rows.map((row) => row.username),
+        );
+
         const inserted = await client.query<{ id: string }>(
-          `INSERT INTO users (email, first_name, last_name, password_hash, created_by, updated_by)
-           VALUES ($1, $2, $3, $4, $5, $5)
+          `INSERT INTO users (email, username, first_name, last_name, password_hash, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $6)
            RETURNING id`,
-          [email, firstName, lastName, passwordHash, actorUserId],
+          [email, username, firstName, lastName, passwordHash, actorUserId],
         );
         const newId = inserted.rows[0]?.id;
         if (!newId) {
@@ -170,13 +189,19 @@ export class UsersService {
           entityType: 'user',
           entityId: newId,
           outcome: 'SUCCESS',
-          detail: { roles },
+          detail: { roles, username },
         });
         return newId;
       });
       return this.getById(userId);
     } catch (error) {
       if (isUniqueViolation(error)) {
+        if (uniqueViolationConstraint(error) === 'users_username_lower_uidx') {
+          throw conflict(
+            'No se pudo asignar un nombre de usuario único; intente nuevamente',
+            'USERNAME_EXISTS',
+          );
+        }
         throw conflict('Ya existe un usuario con ese correo electrónico', 'EMAIL_EXISTS');
       }
       throw error;
@@ -187,6 +212,8 @@ export class UsersService {
     const input = requireObject(body);
     const current = await this.getById(id);
 
+    const username =
+      input.username !== undefined ? requiredUsername(input.username, 'username') : undefined;
     const firstName =
       input.firstName !== undefined
         ? requiredString(input.firstName, 'firstName', { max: 100 })
@@ -198,7 +225,13 @@ export class UsersService {
     const active = input.active !== undefined ? requiredBoolean(input.active, 'active') : undefined;
     const roles = input.roles !== undefined ? parseRoles(input.roles) : undefined;
 
-    if (firstName === undefined && lastName === undefined && active === undefined && roles === undefined) {
+    if (
+      username === undefined &&
+      firstName === undefined &&
+      lastName === undefined &&
+      active === undefined &&
+      roles === undefined
+    ) {
       throw badRequest('Debe indicar al menos un campo a actualizar');
     }
     if (id === actorUserId && active === false) {
@@ -214,87 +247,115 @@ export class UsersService {
     }
 
     const changedFields: string[] = [];
-    await withTransaction(this.pool, async (client) => {
-      const sets: string[] = [];
-      const params: unknown[] = [];
-      let index = 1;
-      if (firstName !== undefined) {
-        sets.push(`first_name = $${index++}`);
-        params.push(firstName);
-        changedFields.push('firstName');
-      }
-      if (lastName !== undefined) {
-        sets.push(`last_name = $${index++}`);
-        params.push(lastName);
-        changedFields.push('lastName');
-      }
-      if (active !== undefined) {
-        sets.push(`active = $${index++}`);
-        params.push(active);
-        changedFields.push('active');
-        if (!active) {
-          sets.push('token_version = token_version + 1');
+    try {
+      await withTransaction(this.pool, async (client) => {
+        if (username !== undefined) {
+          const duplicate = await client.query(
+            'SELECT 1 FROM users WHERE lower(username) = lower($1) AND id <> $2',
+            [username, id],
+          );
+          if (duplicate.rowCount && duplicate.rowCount > 0) {
+            throw conflict('Ya existe un usuario con ese nombre de usuario', 'USERNAME_EXISTS');
+          }
         }
-      }
-      if (roles !== undefined) {
-        changedFields.push('roles');
-      }
-      sets.push(`updated_by = $${index++}`);
-      params.push(actorUserId);
-      sets.push('updated_at = now()');
-      params.push(id);
-      await client.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${index}`, params);
 
-      if (roles !== undefined) {
-        const roleRows = await client.query<{ id: string; code: string }>(
-          'SELECT id, code FROM roles WHERE code = ANY($1::text[])',
-          [roles],
-        );
-        if (roleRows.rowCount !== roles.length) {
-          throw badRequest('Uno de los roles indicados no existe');
+        const sets: string[] = [];
+        const params: unknown[] = [];
+        let index = 1;
+        if (username !== undefined) {
+          sets.push(`username = $${index++}`);
+          params.push(username);
+          changedFields.push('username');
         }
-        await client.query('DELETE FROM user_roles WHERE user_id = $1', [id]);
-        for (const role of roleRows.rows) {
+        if (firstName !== undefined) {
+          sets.push(`first_name = $${index++}`);
+          params.push(firstName);
+          changedFields.push('firstName');
+        }
+        if (lastName !== undefined) {
+          sets.push(`last_name = $${index++}`);
+          params.push(lastName);
+          changedFields.push('lastName');
+        }
+        if (active !== undefined) {
+          sets.push(`active = $${index++}`);
+          params.push(active);
+          changedFields.push('active');
+          if (!active) {
+            sets.push('token_version = token_version + 1');
+          }
+        }
+        if (roles !== undefined) {
+          changedFields.push('roles');
+        }
+        sets.push(`updated_by = $${index++}`);
+        params.push(actorUserId);
+        sets.push('updated_at = now()');
+        params.push(id);
+        await client.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${index}`, params);
+
+        if (roles !== undefined) {
+          const roleRows = await client.query<{ id: string; code: string }>(
+            'SELECT id, code FROM roles WHERE code = ANY($1::text[])',
+            [roles],
+          );
+          if (roleRows.rowCount !== roles.length) {
+            throw badRequest('Uno de los roles indicados no existe');
+          }
+          await client.query('DELETE FROM user_roles WHERE user_id = $1', [id]);
+          for (const role of roleRows.rows) {
+            await client.query(
+              'INSERT INTO user_roles (user_id, role_id, assigned_by) VALUES ($1, $2, $3)',
+              [id, role.id, actorUserId],
+            );
+          }
+        }
+
+        if (active === false) {
           await client.query(
-            'INSERT INTO user_roles (user_id, role_id, assigned_by) VALUES ($1, $2, $3)',
-            [id, role.id, actorUserId],
+            'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
+            [id],
           );
         }
-      }
 
-      if (active === false) {
-        await client.query(
-          'UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL',
-          [id],
-        );
-      }
-
-      await recordAudit(client, {
-        actorUserId,
-        action: 'user.update',
-        entityType: 'user',
-        entityId: id,
-        outcome: 'SUCCESS',
-        detail: {
-          fields: changedFields,
-          ...(roles !== undefined ? { roles } : {}),
-          ...(active === false ? { sessionsRevoked: true } : {}),
-        },
-      });
-      if (roles !== undefined) {
         await recordAudit(client, {
           actorUserId,
-          action: 'user.roles.update',
+          action: 'user.update',
           entityType: 'user',
           entityId: id,
           outcome: 'SUCCESS',
           detail: {
-            previousRoles: current.roles,
-            roles,
+            fields: changedFields,
+            ...(username !== undefined
+              ? { previousUsername: current.username, username }
+              : {}),
+            ...(roles !== undefined ? { roles } : {}),
+            ...(active === false ? { sessionsRevoked: true } : {}),
           },
         });
+        if (roles !== undefined) {
+          await recordAudit(client, {
+            actorUserId,
+            action: 'user.roles.update',
+            entityType: 'user',
+            entityId: id,
+            outcome: 'SUCCESS',
+            detail: {
+              previousRoles: current.roles,
+              roles,
+            },
+          });
+        }
+      });
+    } catch (error) {
+      if (
+        isUniqueViolation(error) &&
+        uniqueViolationConstraint(error) === 'users_username_lower_uidx'
+      ) {
+        throw conflict('Ya existe un usuario con ese nombre de usuario', 'USERNAME_EXISTS');
       }
-    });
+      throw error;
+    }
 
     return this.getById(id);
   }

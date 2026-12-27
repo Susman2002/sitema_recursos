@@ -9,6 +9,7 @@ import { config } from '../src/config/env.js';
 import { createPool } from '../src/database/pool.js';
 
 const PASSWORD = 'Clave-Prueba-2026!';
+const TEMP_PASSWORD = 'Temporal-2026!';
 const JWT_SECRET = 'secreto-integracion-con-mas-de-32-caracteres-abcdef';
 
 interface RequestOptions {
@@ -34,6 +35,7 @@ interface AuthResult {
   expiresIn: number;
   user: {
     id: string;
+    username: string;
     email: string;
     roles: string[];
     permissions: string[];
@@ -43,6 +45,7 @@ interface AuthResult {
 
 interface UserResult {
   id: string;
+  username: string;
   email: string;
   active: boolean;
   roles: string[];
@@ -52,6 +55,8 @@ interface EmployeeResult {
   id: string;
   userId: string | null;
   position: string;
+  hireDate: string;
+  phone: string | null;
   employmentStatus: string;
   currentSupervisor: { id: string; supervisorId: string } | null;
 }
@@ -162,17 +167,18 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
   };
 
   // El login puede devolver 200 (AuthResult) o un error uniforme; se verifica por estado.
-  const login = (email: string, password: string) =>
+  const login = (username: string, password: string) =>
     request<AuthResult & ErrorBody>('POST', '/api/auth/login', {
-      body: { email, password },
+      body: { username, password },
     });
 
   const adminEmail = `admin.${key}@pruebas.agemed.test`;
+  const adminUsername = `admin.${key}`;
   const adminHash = await hashPassword(PASSWORD);
   const adminInsert = await activePool.query<{ id: string }>(
-    `INSERT INTO users (email, first_name, last_name, password_hash)
-     VALUES ($1, 'Admin', 'Pruebas', $2) RETURNING id`,
-    [adminEmail, adminHash],
+    `INSERT INTO users (email, username, first_name, last_name, password_hash)
+     VALUES ($1, $2, 'Admin', 'Pruebas', $3) RETURNING id`,
+    [adminEmail, adminUsername, adminHash],
   );
   const adminId = must(adminInsert.rows[0], 'No se creó el admin de pruebas').id;
   createdUserIds.push(adminId);
@@ -211,18 +217,23 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
     let approverUserId = '';
     let funcUserId = '';
     let otherUserId = '';
+    let rrhhUsername = '';
+    let approverUsername = '';
+    let funcUsername = '';
+    let otherUsername = '';
 
     await t.test('login administrativo y rechazo de credenciales/tokens inválidos', async () => {
       const health = await request<{ status: string }>('GET', '/api/health');
       assert.equal(health.status, 200);
       assert.equal(health.body.status, 'ok');
 
-      const adminLogin = await login(adminEmail, PASSWORD);
+      const adminLogin = await login(adminUsername.toUpperCase(), PASSWORD);
       assert.equal(adminLogin.status, 200);
       adminToken = adminLogin.body.accessToken;
       assert.equal(adminLogin.body.tokenType, 'Bearer');
       assert.equal(adminLogin.body.expiresIn, 900);
       assert.equal(adminLogin.body.user.id, adminId);
+      assert.equal(adminLogin.body.user.username, adminUsername);
       assert.ok(adminLogin.body.user.roles.includes('ADMIN'));
       assert.ok(adminLogin.body.user.permissions.includes('users.manage'));
       assert.ok(adminLogin.cookie?.startsWith('rrhh_refresh='));
@@ -240,26 +251,31 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.equal(meBadToken.status, 401);
       assert.equal(meBadToken.body.error.code, 'TOKEN_INVALID');
 
-      const me = await request<{ id: string; roles: string[] }>('GET', '/api/auth/me', {
-        token: adminToken,
-      });
+      const me = await request<{ id: string; username: string; roles: string[] }>(
+        'GET',
+        '/api/auth/me',
+        { token: adminToken },
+      );
       assert.equal(me.status, 200);
       assert.equal(me.body.id, adminId);
+      assert.equal(me.body.username, adminUsername);
 
-      const wrongPass = await login(adminEmail, 'Clave-Equivocada-2026');
+      const wrongPass = await login(adminUsername, 'Clave-Equivocada-2026');
       assert.equal(wrongPass.status, 401);
       assert.equal(wrongPass.body.error.code, 'INVALID_CREDENTIALS');
 
-      const badEmail = await login('correo-invalido', PASSWORD);
-      assert.equal(badEmail.status, 400);
+      const emailLogin = await login(adminEmail, PASSWORD);
+      assert.equal(emailLogin.status, 400);
+      const badUsername = await login('usuario con espacio', PASSWORD);
+      assert.equal(badUsername.status, 400);
 
-      const missingUserEmail = `nadie.${key}@pruebas.agemed.test`;
+      const missingUsername = `nadie_${key}`;
       for (let attempt = 1; attempt <= 5; attempt += 1) {
-        const failed = await login(missingUserEmail, PASSWORD);
+        const failed = await login(missingUsername, PASSWORD);
         assert.equal(failed.status, 401);
         assert.equal(failed.body.error.code, 'INVALID_CREDENTIALS');
       }
-      const blocked = await login(missingUserEmail, PASSWORD);
+      const blocked = await login(missingUsername, PASSWORD);
       assert.equal(blocked.status, 429);
       assert.equal(blocked.body.error.code, 'TOO_MANY_ATTEMPTS');
     });
@@ -277,8 +293,10 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       });
       assert.equal(createRrhh.status, 201);
       rrhhUserId = createRrhh.body.id;
+      rrhhUsername = createRrhh.body.username;
       createdUserIds.push(rrhhUserId);
       assert.equal(createRrhh.body.email, rrhhEmail);
+      assert.equal(rrhhUsername, 'rpruebas');
       assert.deepEqual(createRrhh.body.roles, ['RRHH']);
       assert.ok(!JSON.stringify(createRrhh.body).includes('passwordHash'));
 
@@ -336,10 +354,21 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         });
         assert.equal(created.status, 201);
         createdUserIds.push(created.body.id);
-        if (email === approverEmail) approverUserId = created.body.id;
-        if (email === funcEmail) funcUserId = created.body.id;
-        if (email === otherEmail) otherUserId = created.body.id;
+        if (email === approverEmail) {
+          approverUserId = created.body.id;
+          approverUsername = created.body.username;
+        }
+        if (email === funcEmail) {
+          funcUserId = created.body.id;
+          funcUsername = created.body.username;
+        }
+        if (email === otherEmail) {
+          otherUserId = created.body.id;
+          otherUsername = created.body.username;
+        }
       }
+      assert.equal(funcUsername, `f${key}`);
+      assert.equal(otherUsername, `f${key}2`);
 
       const list = await request<UserResult[]>('GET', '/api/users', { token: adminToken });
       assert.equal(list.status, 200);
@@ -352,6 +381,31 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         roles.body.map((role) => role.code).sort(),
         ['ADMIN', 'APROBADOR', 'FUNCIONARIO', 'RRHH'],
       );
+
+      const renamedUsername = `rrhh_${key}`;
+      const rename = await request<UserResult>('PATCH', `/api/users/${rrhhUserId}`, {
+        token: adminToken,
+        body: { username: renamedUsername.toUpperCase() },
+      });
+      assert.equal(rename.status, 200);
+      assert.equal(rename.body.username, renamedUsername);
+      rrhhUsername = rename.body.username;
+
+      const duplicateUsername = await request<ErrorBody>(
+        'PATCH',
+        `/api/users/${funcUserId}`,
+        { token: adminToken, body: { username: rrhhUsername } },
+      );
+      assert.equal(duplicateUsername.status, 409);
+      assert.equal(duplicateUsername.body.error.code, 'USERNAME_EXISTS');
+
+      const invalidUsername = await request<ErrorBody>(
+        'PATCH',
+        `/api/users/${funcUserId}`,
+        { token: adminToken, body: { username: 'no valido' } },
+      );
+      assert.equal(invalidUsername.status, 400);
+      assert.equal(invalidUsername.body.error.code, 'VALIDATION_ERROR');
 
       const selfDeactivate = await request<ErrorBody>('PATCH', `/api/users/${adminId}`, {
         token: adminToken,
@@ -367,13 +421,13 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.equal(selfRole.status, 400);
       assert.equal(selfRole.body.error.code, 'SELF_ROLE_CHANGE');
 
-      const rrhhLogin = await login(rrhhEmail, PASSWORD);
+      const rrhhLogin = await login(rrhhUsername, PASSWORD);
       assert.equal(rrhhLogin.status, 200);
       rrhhToken = rrhhLogin.body.accessToken;
-      const approverLogin = await login(approverEmail, PASSWORD);
+      const approverLogin = await login(approverUsername, PASSWORD);
       assert.equal(approverLogin.status, 200);
       approverToken = approverLogin.body.accessToken;
-      const funcLogin = await login(funcEmail, PASSWORD);
+      const funcLogin = await login(funcUsername, PASSWORD);
       assert.equal(funcLogin.status, 200);
       funcToken = funcLogin.body.accessToken;
     });
@@ -477,6 +531,97 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         },
       });
       assert.equal(invalidDate.status, 400);
+
+      for (const invalidName of [
+        { field: 'firstName', value: 'Ana 1' },
+        { field: 'lastName', value: 'Pérez 2' },
+      ]) {
+        const invalidNameResult = await request<ErrorBody>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            institutionalId: `NOM-${suffix}`,
+            firstName: 'Nombre',
+            lastName: 'Apellido',
+            departmentId,
+            position: 'Prueba',
+            recognizedSeniorityDate: '2024-01-10',
+            [invalidName.field]: invalidName.value,
+          },
+        });
+        assert.equal(invalidNameResult.status, 400);
+        assert.equal(invalidNameResult.body.error.code, 'VALIDATION_ERROR');
+        assert.match(invalidNameResult.body.error.message, /letras/i);
+      }
+
+      for (const invalidPhone of ['7000A001', '123456789']) {
+        const invalidPhoneResult = await request<ErrorBody>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            institutionalId: `TEL-${suffix}`,
+            firstName: 'Teléfono',
+            lastName: 'Invalido',
+            phone: invalidPhone,
+            departmentId,
+            position: 'Prueba',
+            recognizedSeniorityDate: '2024-01-10',
+          },
+        });
+        assert.equal(invalidPhoneResult.status, 400);
+        assert.equal(invalidPhoneResult.body.error.code, 'VALIDATION_ERROR');
+        assert.match(invalidPhoneResult.body.error.message, /8 d[ií]gitos/i);
+      }
+
+      const invalidEmail = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          institutionalId: `COR-${suffix}`,
+          firstName: 'Correo',
+          lastName: 'Invalido',
+          email: 'correo-sin-arroba',
+          departmentId,
+          position: 'Prueba',
+          recognizedSeniorityDate: '2024-01-10',
+        },
+      });
+      assert.equal(invalidEmail.status, 400);
+      assert.equal(invalidEmail.body.error.code, 'VALIDATION_ERROR');
+      assert.match(invalidEmail.body.error.message, /correo/i);
+
+      const localNow = new Date();
+      const todayIso = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
+      for (const invalidSeniorityDate of [todayIso, '2099-01-10']) {
+        const futureDate = await request<ErrorBody>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            institutionalId: `ANT-${suffix}`,
+            firstName: 'Fecha',
+            lastName: 'Futura',
+            departmentId,
+            position: 'Prueba',
+            recognizedSeniorityDate: invalidSeniorityDate,
+          },
+        });
+        assert.equal(futureDate.status, 400);
+        assert.equal(futureDate.body.error.code, 'INVALID_SENIORITY_DATE');
+      }
+
+      const validEmployee = await request<EmployeeResult>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          institutionalId: `VAL-${suffix}`,
+          firstName: 'María José',
+          lastName: 'Pérez Gutiérrez',
+          email: `valido.${key}@pruebas.agemed.test`,
+          phone: '70001234',
+          departmentId,
+          position: 'Prueba',
+          recognizedSeniorityDate: '2024-01-10',
+        },
+      });
+      assert.equal(validEmployee.status, 201);
+      createdEmployeeIds.push(validEmployee.body.id);
+      assert.equal(validEmployee.body.hireDate, '2024-01-10');
+      assert.equal(validEmployee.body.phone, '70001234');
     });
 
     await t.test('funcionarios, historial y jerarquía con vigencia', async () => {
@@ -491,7 +636,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           ...baseEmployee,
           institutionalId: `APR-${suffix}`,
           firstName: 'Jefe',
-          lastName: `Aprobador ${suffix}`,
+          lastName: 'Aprobador Prueba',
           email: `jefe.${key}@pruebas.agemed.test`,
           position: 'Jefe de Pruebas',
           userId: approverUserId,
@@ -508,7 +653,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           ...baseEmployee,
           institutionalId: `FUN-${suffix}`,
           firstName: 'Funcionario',
-          lastName: `Pruebas ${suffix}`,
+          lastName: 'Pruebas',
           position: 'Analista',
           userId: funcUserId,
         },
@@ -523,7 +668,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           ...baseEmployee,
           institutionalId: `OTR-${suffix}`,
           firstName: 'Ajeno',
-          lastName: `Pruebas ${suffix}`,
+          lastName: 'Pruebas',
           position: 'Analista',
         },
       });
@@ -670,8 +815,99 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.ok(listAll.body.length >= 3);
     });
 
+    await t.test('alta de funcionario crea usuario con rol y contraseña temporal', async () => {
+      const accessCases: { role: 'RRHH' | 'APROBADOR' | 'FUNCIONARIO'; withEmail: boolean }[] = [
+        { role: 'RRHH', withEmail: false },
+        { role: 'APROBADOR', withEmail: false },
+        { role: 'FUNCIONARIO', withEmail: true },
+      ];
+      for (const [index, accessCase] of accessCases.entries()) {
+        const institutionalId = `ACC${index + 1}-${suffix}`;
+        const email = accessCase.withEmail ? `acceso.${key}@pruebas.agemed.test` : null;
+        const created = await request<EmployeeResult>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            institutionalId,
+            firstName: 'Acceso',
+            lastName: 'Prueba Funcionario',
+            email,
+            departmentId,
+            position: 'Analista de acceso',
+            recognizedSeniorityDate: '2024-01-10',
+            role: accessCase.role,
+            temporaryPassword: TEMP_PASSWORD,
+          },
+        });
+        assert.equal(created.status, 201, JSON.stringify(created.body));
+        createdEmployeeIds.push(created.body.id);
+        const accessUserId = must(created.body.userId, 'debe vincular el usuario creado');
+        createdUserIds.push(accessUserId);
+
+        const logged = await login(institutionalId, TEMP_PASSWORD);
+        assert.equal(logged.status, 200, JSON.stringify(logged.body));
+        assert.equal(logged.body.user.username, institutionalId.toLowerCase());
+        assert.deepEqual(logged.body.user.roles, [accessCase.role]);
+        assert.equal(logged.body.user.employeeId, created.body.id);
+        assert.equal(
+          logged.body.user.email,
+          email ?? `${institutionalId.toLowerCase()}@sin-correo.invalid`,
+        );
+      }
+
+      const baseEmployee = {
+        firstName: 'Sin',
+        lastName: 'Acceso Valido',
+        departmentId,
+        position: 'Prueba',
+        recognizedSeniorityDate: '2024-01-10',
+      };
+      const invalidAccessCases = [
+        { suffix: 'ADM', extra: { role: 'ADMIN', temporaryPassword: TEMP_PASSWORD } },
+        { suffix: 'ROL', extra: { role: 'FUNCIONARIO' } },
+        { suffix: 'PWD', extra: { temporaryPassword: TEMP_PASSWORD } },
+        { suffix: 'DEB', extra: { role: 'FUNCIONARIO', temporaryPassword: 'corta' } },
+      ];
+      for (const invalidCase of invalidAccessCases) {
+        const result = await request<ErrorBody>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            ...baseEmployee,
+            institutionalId: `AC${invalidCase.suffix}-${suffix}`,
+            ...invalidCase.extra,
+          },
+        });
+        assert.equal(result.status, 400, invalidCase.suffix);
+        assert.equal(result.body.error.code, 'VALIDATION_ERROR');
+      }
+
+      const invalidIdentifier = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseEmployee,
+          institutionalId: `ACC ID-${suffix}`,
+          role: 'FUNCIONARIO',
+          temporaryPassword: TEMP_PASSWORD,
+        },
+      });
+      assert.equal(invalidIdentifier.status, 400);
+      assert.equal(invalidIdentifier.body.error.code, 'VALIDATION_ERROR');
+
+      const emailConflict = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseEmployee,
+          institutionalId: `ACCE-${suffix}`,
+          email: rrhhEmail,
+          role: 'FUNCIONARIO',
+          temporaryPassword: TEMP_PASSWORD,
+        },
+      });
+      assert.equal(emailConflict.status, 409);
+      assert.equal(emailConflict.body.error.code, 'EMAIL_EXISTS');
+    });
+
     await t.test('rotación de refresh tokens, reutilización, concurrencia y logout', async () => {
-      const firstLogin = await login(funcEmail, PASSWORD);
+      const firstLogin = await login(funcUsername, PASSWORD);
       assert.equal(firstLogin.status, 200);
       const cookie1 = must(firstLogin.cookie, 'cookie de refresh inicial');
 
@@ -695,7 +931,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       });
       assert.equal(afterReuse.status, 401);
 
-      const concurrentLogin = await login(funcEmail, PASSWORD);
+      const concurrentLogin = await login(funcUsername, PASSWORD);
       const concurrentCookie = must(concurrentLogin.cookie, 'cookie concurrencia');
       const [a, b] = await Promise.all([
         request<AuthResult>('POST', '/api/auth/refresh', { cookie: concurrentCookie }),
@@ -703,7 +939,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       ]);
       assert.deepEqual([a.status, b.status].sort(), [200, 401]);
 
-      const logoutLogin = await login(funcEmail, PASSWORD);
+      const logoutLogin = await login(funcUsername, PASSWORD);
       const logoutCookie = must(logoutLogin.cookie, 'cookie logout');
       const logout = await request<null>('POST', '/api/auth/logout', {
         cookie: logoutCookie,
@@ -718,7 +954,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
     });
 
     await t.test('cambio de contraseña revoca sesiones y desactivación bloquea acceso', async () => {
-      const before = await login(funcEmail, PASSWORD);
+      const before = await login(funcUsername, PASSWORD);
       assert.equal(before.status, 200);
       const accessBefore = before.body.accessToken;
       const refreshBefore = must(before.cookie, 'cookie antes del cambio');
@@ -754,13 +990,13 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       });
       assert.equal(staleRefresh.status, 401);
 
-      const oldPassword = await login(funcEmail, PASSWORD);
+      const oldPassword = await login(funcUsername, PASSWORD);
       assert.equal(oldPassword.status, 401);
-      const newLogin = await login(funcEmail, 'Nueva-Clave-2026!');
+      const newLogin = await login(funcUsername, 'Nueva-Clave-2026!');
       assert.equal(newLogin.status, 200);
       funcToken = newLogin.body.accessToken;
 
-      const otherLogin = await login(otherEmail, PASSWORD);
+      const otherLogin = await login(otherUsername, PASSWORD);
       assert.equal(otherLogin.status, 200);
       const deactivated = await request<UserResult>('PATCH', `/api/users/${otherUserId}`, {
         token: adminToken,
@@ -772,7 +1008,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         token: otherLogin.body.accessToken,
       });
       assert.equal(otherMe.status, 401);
-      const otherLoginAgain = await login(otherEmail, PASSWORD);
+      const otherLoginAgain = await login(otherUsername, PASSWORD);
       assert.equal(otherLoginAgain.status, 401);
     });
 
@@ -805,6 +1041,7 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.ok(audit.body.some((entry) => entry.action === 'auth.login'));
       const asText = JSON.stringify(audit.body);
       assert.ok(!asText.includes(PASSWORD));
+      assert.ok(!asText.includes(TEMP_PASSWORD));
       assert.ok(!asText.includes('Nueva-Clave-2026!'));
       assert.ok(!asText.includes('scrypt$'));
 

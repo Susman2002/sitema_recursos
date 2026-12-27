@@ -36,6 +36,7 @@ const YEAR = new Date().getFullYear();
 function authUser(employeeId: string | null, permissions: PermissionCode[]): AuthUser {
   return {
     id: 'user-1',
+    username: 'usuario',
     email: 'usuario@agemed.test',
     firstName: 'Usuario',
     lastName: 'Pruebas',

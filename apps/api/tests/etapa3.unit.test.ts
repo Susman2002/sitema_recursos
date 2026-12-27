@@ -16,8 +16,13 @@ import {
   isoWeekday,
   parseIsoDateUtc,
 } from '../src/shared/dates.js';
+import { casInternals } from '../src/modules/organization/cas.service.js';
 import { scheduleInternals } from '../src/modules/organization/schedules.service.js';
-import { completedYears, findEntitlementRange } from '../src/modules/vacation/seniority.js';
+import {
+  anniversaryDateIso,
+  completedYears,
+  findEntitlementRange,
+} from '../src/modules/vacation/seniority.js';
 
 test('Etapa 3: decimales escalados, formato y límites sin float', () => {
   assert.equal(parseDecimal('0.0835', 'tasa', 10), 835_000_000n);
@@ -88,6 +93,13 @@ test('Etapa 3: fronteras exactas de antigüedad 1, 2 y 5 años y tramos', () => 
   // Nacido un 29 de febrero: el aniversario se alcanza el 1 de marzo en años no bisiestos.
   assert.equal(completedYears('2024-02-29', '2025-02-28'), 0);
   assert.equal(completedYears('2024-02-29', '2025-03-01'), 1);
+  assert.equal(anniversaryDateIso('2024-02-29', 1), '2025-03-01');
+  assert.equal(anniversaryDateIso('2024-02-29', 4), '2028-02-29');
+
+  // Ejemplo funcional: antigüedad 10/10/2025 al 27/12/2026 => 1 año cumplido (CAS 1 a 2).
+  assert.equal(completedYears('2025-10-10', '2026-12-27'), 1);
+  assert.equal(completedYears('2025-10-10', '2027-10-09'), 1);
+  assert.equal(completedYears('2025-10-10', '2027-10-10'), 2);
 
   const baseRanges = [
     { minYears: 1, maxYears: 2, annualDays: '15' },
@@ -102,6 +114,19 @@ test('Etapa 3: fronteras exactas de antigüedad 1, 2 y 5 años y tramos', () => 
   assert.equal(findEntitlementRange(baseRanges, 5)?.annualDays, '30');
   assert.equal(findEntitlementRange(baseRanges, 10)?.annualDays, '30');
   assert.equal(findEntitlementRange(baseRanges, 25)?.annualDays, '30');
+  assert.equal(
+    findEntitlementRange(baseRanges, completedYears('2025-10-10', '2026-12-27'))?.annualDays,
+    '15',
+  );
+  assert.equal(
+    findEntitlementRange(baseRanges, completedYears('2025-10-10', '2027-10-10'))?.annualDays,
+    '20',
+  );
+
+  assert.equal(casInternals.formatTierLabel(1, 2), 'CAS 1 a 2');
+  assert.equal(casInternals.formatTierLabel(2, 5), 'CAS 2 a 5');
+  assert.equal(casInternals.formatTierLabel(5, 10), 'CAS 5 a 10');
+  assert.equal(casInternals.formatTierLabel(10, null), 'CAS 10 o más');
 });
 
 test('Etapa 3: cálculo de horas de horarios y medio día pendiente en docencia', () => {

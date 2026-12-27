@@ -38,6 +38,14 @@ export function isUniqueViolation(error: unknown): boolean {
   );
 }
 
+export function uniqueViolationConstraint(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null || !('constraint' in error)) {
+    return null;
+  }
+  const constraint = (error as { constraint?: unknown }).constraint;
+  return typeof constraint === 'string' ? constraint : null;
+}
+
 export function isForeignKeyViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&

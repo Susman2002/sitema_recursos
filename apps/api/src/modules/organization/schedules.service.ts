@@ -9,6 +9,7 @@ import type {
 import type { Pool } from 'pg';
 import type { Db } from '../../database/pool.js';
 import { isUniqueViolation, queryOne, withTransaction } from '../../database/pool.js';
+import { addDaysIso } from '../../shared/dates.js';
 import { badRequest, conflict, notFound } from '../../shared/errors.js';
 import {
   optionalDate,
@@ -767,6 +768,10 @@ export class SchedulesService {
     const validFrom = requiredDate(input.validFrom, 'validFrom');
     const validTo = optionalDate(input.validTo, 'validTo') ?? null;
     const notes = optionalString(input.notes, 'notes', { max: 500 }) ?? null;
+    const replaceOverlapping =
+      input.replaceOverlapping !== undefined
+        ? requiredBoolean(input.replaceOverlapping, 'replaceOverlapping')
+        : false;
     if (validTo !== null && validTo < validFrom) {
       throw badRequest('La fecha de fin no puede ser anterior a la fecha de inicio');
     }
@@ -791,42 +796,86 @@ export class SchedulesService {
         if (!schedule.active) {
           throw badRequest('No se puede asignar un horario inactivo', 'SCHEDULE_INACTIVE');
         }
-        const overlap = await queryOne<{ id: string }>(
-          client,
-          `SELECT id FROM employee_schedule_assignments
+        const overlaps = await client.query<{ id: string; valid_from: string }>(
+          `SELECT id, to_char(valid_from, 'YYYY-MM-DD') AS valid_from
+           FROM employee_schedule_assignments
            WHERE employee_id = $1
              AND valid_from <= COALESCE($3::date, DATE 'infinity')
              AND (valid_to IS NULL OR valid_to >= $2::date)
-           LIMIT 1`,
+           ORDER BY valid_from ASC
+           FOR UPDATE`,
           [employeeId, validFrom, validTo],
         );
-        if (overlap) {
+        if (overlaps.rows.length > 0 && !replaceOverlapping) {
           throw conflict(
             'El funcionario ya tiene una asignación de horario que se superpone con esas fechas',
             'SCHEDULE_ASSIGNMENT_OVERLAP',
           );
         }
-        const inserted = await client.query<{ id: string }>(
-          `INSERT INTO employee_schedule_assignments (
-             employee_id, schedule_id, valid_from, valid_to, notes, created_by
-           )
-           VALUES ($1, $2, $3, $4, $5, $6)
-           RETURNING id`,
-          [employeeId, scheduleId, validFrom, validTo, notes, actorUserId],
-        );
-        const newId = inserted.rows[0]?.id;
-        if (!newId) {
-          throw new Error('No se pudo asignar el horario');
+
+        let assignmentId: string | null = null;
+        for (const existing of overlaps.rows) {
+          if (existing.valid_from < validFrom) {
+            const closedValidTo = addDaysIso(validFrom, -1);
+            await client.query(
+              `UPDATE employee_schedule_assignments
+               SET valid_to = $3
+               WHERE id = $1 AND employee_id = $2`,
+              [existing.id, employeeId, closedValidTo],
+            );
+            await recordAudit(client, {
+              actorUserId,
+              action: 'employee.schedule.update',
+              entityType: 'employee_schedule_assignment',
+              entityId: existing.id,
+              outcome: 'SUCCESS',
+              detail: {
+                employeeId,
+                fields: ['validTo'],
+                closedByReplacementValidFrom: validFrom,
+              },
+            });
+          } else if (existing.valid_from === validFrom && assignmentId === null) {
+            // La asignación anterior inicia el mismo día: se reemplaza en sitio
+            // para conservar la unicidad por (employee_id, valid_from).
+            await client.query(
+              `UPDATE employee_schedule_assignments
+               SET schedule_id = $3, valid_to = $4, notes = $5
+               WHERE id = $1 AND employee_id = $2`,
+              [existing.id, employeeId, scheduleId, validTo, notes],
+            );
+            assignmentId = existing.id;
+          } else {
+            throw conflict(
+              'Existe una asignación de horario que inicia en o después de la fecha indicada y se superpone con la nueva vigencia',
+              'SCHEDULE_ASSIGNMENT_OVERLAP',
+            );
+          }
+        }
+
+        if (!assignmentId) {
+          const inserted = await client.query<{ id: string }>(
+            `INSERT INTO employee_schedule_assignments (
+               employee_id, schedule_id, valid_from, valid_to, notes, created_by
+             )
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id`,
+            [employeeId, scheduleId, validFrom, validTo, notes, actorUserId],
+          );
+          assignmentId = inserted.rows[0]?.id ?? null;
+          if (!assignmentId) {
+            throw new Error('No se pudo asignar el horario');
+          }
         }
         await recordAudit(client, {
           actorUserId,
           action: 'employee.schedule.assign',
           entityType: 'employee_schedule_assignment',
-          entityId: newId,
+          entityId: assignmentId,
           outcome: 'SUCCESS',
-          detail: { employeeId, scheduleId, validFrom, validTo },
+          detail: { employeeId, scheduleId, validFrom, validTo, replaceOverlapping },
         });
-        return newId;
+        return assignmentId;
       });
       return this.getAssignment(employeeId, id);
     } catch (error) {

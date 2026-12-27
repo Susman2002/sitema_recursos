@@ -2,35 +2,25 @@
 
 **Bases:** `/api/employees/:id/cas-records` y `/api/vacation-rules`.
 **Autenticación:** Bearer obligatorio.
-**Autorización:** `vacation-rules.read` para consultas/evaluación/simulación y `vacation-rules.write` para altas y registro CAS (`ADMIN` y `RRHH`).
-**Contratos:** `CasRecord`, `CreateCasRecordRequest`, `VacationEntitlementVersion`, `EntitlementEvaluation`, `AccrualRulesOverview`, `AccrualSimulation`, `VacationAccrualVersion` en `packages/contracts/src/index.ts`.
+**Autorización:** `vacation-rules.read` para consultas/evaluación/simulación y `vacation-rules.write` para altas de reglas (`ADMIN` y `RRHH`).
+**Contratos:** `CasRecord`, `CasTierStatus`, `VacationEntitlementVersion`, `EntitlementEvaluation`, `AccrualRulesOverview`, `AccrualSimulation`, `VacationAccrualVersion` en `packages/contracts/src/index.ts`.
 
 > **Regla crítica:** las reglas de esta sección están registradas como **`PENDING_RRHH`**. El motor de devengamiento automático está **desactivado** (`accrual_engine_enabled = false`) y ninguna operación persiste saldos por devengamiento. Los días anuales y tasas usan `NUMERIC/DECIMAL`; nunca `float/real`.
 
-## 1. Registro CAS de antigüedad reconocida
+## 1. Historial CAS calculado automáticamente
 
 | Método | Ruta | Permiso | Respuesta |
 | --- | --- | --- | --- |
-| `GET` | `/api/employees/:id/cas-records` | `vacation-rules.read` | `200 CasRecord[]` ordenado por `effectiveDate` descendente |
-| `POST` | `/api/employees/:id/cas-records` | `vacation-rules.write` | `201 CasRecord` |
+| `GET` | `/api/employees/:id/cas-records?asOfDate=YYYY-MM-DD` | `vacation-rules.read` | `200 CasRecord[]` ordenado por `minYears` descendente |
+| `POST` | `/api/employees/:id/cas-records` | `vacation-rules.write` | `405 CAS_MANUAL_DISABLED` |
 
-Body (`CreateCasRecordRequest`):
-
-```json
-{
-  "recognizedSeniorityDate": "2024-03-01",
-  "effectiveDate": "2026-03-01",
-  "evidenceReference": "Resolución RR. HH. 045/2026",
-  "notes": "Antigüedad reconocida con respaldo documental"
-}
-```
-
-- `recognizedSeniorityDate` y `effectiveDate`: fechas reales `YYYY-MM-DD`.
-- `evidenceReference`: referencia de respaldo obligatoria (3–300 caracteres).
-- Unicidad por `(employee_id, effective_date, recognized_seniority_date)`; duplicado responde `409 CAS_DUPLICATE`.
-- En la misma transacción: inserta el registro CAS, actualiza `employees.recognized_seniority_date` y agrega un registro en `employment_records` con nota «Actualización de antigüedad reconocida mediante registro CAS». No sobrescribe registros históricos.
-- Errores: `400 VALIDATION_ERROR`, `404 EMPLOYEE_NOT_FOUND`.
-- Auditoría: `cas.create` (sin CI ni datos sensibles adicionales).
+- El historial CAS **no se registra manualmente** por ADMIN, RRHH ni FUNCIONARIO: se calcula en tiempo de consulta a partir de `employees.recognized_seniority_date` (fecha reconocida por RR. HH.) y de los tramos de la versión de escala vigente a `asOfDate`.
+- `asOfDate` es opcional (por defecto la fecha local actual); si se envía, debe ser una fecha real `YYYY-MM-DD`.
+- Se calculan todos los tramos con `minYears >= 1` y `minYears <= completedYears` a `asOfDate` (misma semántica de aniversarios que `completedYears`: 29/02 alcanza aniversario el 01/03 en años no bisiestos). Antes de 1 año devuelve `[]`.
+- Cada `CasRecord` incluye: `id` (`versionId:rangeId`), `employeeId`, `institutionalId`, `employeeName`, `recognizedSeniorityDate`, `effectiveDate` (aniversario de inicio del tramo), `endDate` (día anterior al aniversario de `maxYears`, o `null` si el tramo es abierto), `asOfDate`, `completedYears`, `minYears`, `maxYears`, `tierLabel` (p. ej. `CAS 1 a 2`, `CAS 10 o más`), `annualDays`, `status` (`VIGENTE` para el tramo actual, `FINALIZADO` para los anteriores), `versionId`, `versionNumber`, `ruleStatus` y `warnings`.
+- Si la versión vigente está `PENDING_RRHH`, cada registro incluye la advertencia del respaldo institucional pendiente (#12).
+- `POST` no modifica la antigüedad reconocida ni `employment_records`; responde `405 CAS_MANUAL_DISABLED`. La tabla `cas_records` permanece en el esquema como legado, sin altas nuevas ni uso por la API.
+- Errores: `400 VALIDATION_ERROR` (`asOfDate` inválido), `404 EMPLOYEE_NOT_FOUND`, `405 CAS_MANUAL_DISABLED`.
 
 ## 2. Escala de derechos anuales (versionada)
 
@@ -73,5 +63,5 @@ Body (`CreateCasRecordRequest`):
 
 ## 4. Auditoría y errores
 
-- Acciones auditadas: `cas.create`, `vacation_entitlement.create`, `vacation_accrual.create`.
-- Errores comunes: `400 VALIDATION_ERROR`, `401 TOKEN_*`, `403 FORBIDDEN`, `404 EMPLOYEE_NOT_FOUND`, `409 CAS_DUPLICATE` / `ENTITLEMENT_VERSION_EXISTS` / `ACCRUAL_VERSION_EXISTS`.
+- Acciones auditadas: `vacation_entitlement.create`, `vacation_accrual.create`. El historial CAS es derivado y no genera altas ni auditoría de escritura.
+- Errores comunes: `400 VALIDATION_ERROR`, `401 TOKEN_*`, `403 FORBIDDEN`, `404 EMPLOYEE_NOT_FOUND`, `405 CAS_MANUAL_DISABLED`, `409 ENTITLEMENT_VERSION_EXISTS` / `ACCRUAL_VERSION_EXISTS`.

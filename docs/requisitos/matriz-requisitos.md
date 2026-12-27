@@ -11,7 +11,7 @@
 | RF-001 | Autenticación con contraseña hasheada y JWT con expiración/renovación segura | AGENTS §14; Plan 2.2 | CONFIRMADA | API auth | Login, expiración, token inválido |
 | RF-002 | Roles `ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`; varios usuarios RRHH; autorización backend por recurso | AGENTS §5 | CONFIRMADA | API auth/permisos | Pruebas negativas por rol y por objeto |
 | RF-003 | Funcionarios, unidades, jerarquía con vigencia e historial; organigrama ficticio hasta entrega | AGENTS §5, §9 | CONFIGURABLE / PENDIENTE_RRHH (suplencias) | Funcionarios | CRUD, vigencias, acceso a subordinados |
-| RF-004 | Registro de CAS/antigüedad con fecha reconocida por RRHH, evidencia e historial | AGENTS §6; Plan 3.2 | CONFIRMADA | RRHH/CAS | Fronteras 1, 2 y 5 años (día anterior/exacto/siguiente) |
+| RF-004 | Historial CAS/antigüedad calculado automáticamente desde la fecha reconocida por RRHH y la escala vigente (sin registro manual) | AGENTS §6; Plan 3.2 | CONFIRMADA (escala PENDIENTE_RRHH #12) | RRHH/CAS | Fronteras 1, 2 y 5 años (día anterior/exacto/siguiente); registro manual `405` |
 | RN-001 | Escala: ≥1 y <2 años = 15 días; ≥2 y <5 = 20 días; ≥5 (incluye >10) = 30 días | AGENTS §6 | CONFIGURABLE con historial | Escalas | Pruebas de frontera; cambio de tramo no altera pasado |
 | RN-002 | Tramos y tasas administrables con vigencia; no hardcodear | AGENTS §6 | CONFIGURABLE | Parámetros | Cambio con vigencia futura |
 | RN-003 | Devengamiento diario L–V; tasa y redondeo definidos por RRHH; `0.0835 × 240 = 20.04`; ~261 L–V × 0.0625 = 16.3 | AGENTS §6; Plan 5.3, 3.3 | PENDIENTE_RRHH (motor desactivado) | Saldos | Simulador; no generar saldos definitivos sin aprobación |
@@ -106,12 +106,12 @@ RR. HH. **no** se resolvieron por inferencia: quedaron configurables, bloqueadas
 
 | Requisito / regla | Estado en Etapa 3 | Evidencia |
 | --- | --- | --- |
-| RF-004 Registro CAS con evidencia e historial | Implementado | `POST/GET /api/employees/:id/cas-records`; actualiza antigüedad y agrega `employment_records` en la misma transacción; auditoría `cas.create`; ficha web |
+| RF-004 Historial CAS automático desde la antigüedad reconocida | Implementado | `GET /api/employees/:id/cas-records` (con `asOfDate` opcional) calcula los tramos alcanzados desde `recognized_seniority_date` y la escala vigente; `POST` responde `405 CAS_MANUAL_DISABLED`; la ficha web muestra el historial sin formulario manual |
 | RN-001 Escala 15/20/30 con fronteras exactas | Implementado como `CONFIGURABLE` con estado `PENDING_RRHH` | Versión base v1 vigente desde `2000-01-01`; pruebas de fronteras de 1, 2 y 5 años (día anterior/exacto/siguiente); `<1` sin derecho (pendiente #11); `>10` sigue 30 sin bonos |
 | RN-002 Tramos/tasas administrables con vigencia e historial | Implementado | `POST /api/vacation-rules/entitlements` y `/accrual` con vigencia no pasada, unicidad y nuevas versiones `PENDING_RRHH`; no alteran el pasado |
 | RN-003 Devengamiento diario L–V; tasa y redondeo definidos por RRHH | `PENDIENTE_RRHH`; motor desactivado | `accrual_engine_enabled = false`; tasas propuestas registradas; simulador con `simulationOnly: true`, sin persistir saldos, con advertencias `0.0835 × 240 = 20.04` y `0.0625 × 261` |
 | RN-004 No conceder días futuros; conservar arrastre; libro auditable | Implementado base en carga inicial | `vacation_initial_balances` y `vacation_ledger` (`SALDO_INICIAL` + `ARRASTRE_INICIAL`); no se implementan consumos/reservas hasta Etapas 4–5 |
-| RF-005 Horarios individuales con vigencia e historial | Implementado | CRUD `/api/schedules`; asignaciones `/api/employees/:id/schedules` con vigencia, solapamiento y bloqueo de cambios estructurales en uso; ficha web |
+| RF-005 Horarios individuales con vigencia e historial | Implementado | CRUD `/api/schedules`; asignaciones `/api/employees/:id/schedules` con vigencia, solapamiento y bloqueo de cambios estructurales en uso; `replaceOverlapping` permite el cambio de horario cerrando asignaciones anteriores en transacción; ficha web |
 | RN-005 Medio día continuo/discontinuo/lactancia desde parámetros | Implementado | `halfDayMinutes = workMinutes / 2`; 4 h para 8 h y 3,5 h para lactancia de 7 h; validado en unitarias e integración |
 | RN-006 Estudiantil/docencia: franjas, reposición y tolerancia configurables; medio día no implementado | Implementado / `PENDIENTE_RRHH` (#6) | Segmentos `CLASES` + `JORNADA`, `classMinutes`, `replacementMinutes` (60 por defecto) y `markToleranceMinutes` (5 por defecto); `halfDayEnabled: false`, `halfDayMinutes: null` y motivo pendiente |
 | RF-006 Calendario laboral y feriados editables | Implementado | CRUD `/api/calendar/years` y `/holidays`, importación `/holidays/import`, consulta `/day`, `/range-check`, `/settings`; auditoría |

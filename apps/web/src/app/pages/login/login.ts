@@ -18,7 +18,7 @@ export class Login {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  protected email = '';
+  protected username = '';
   protected password = '';
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
@@ -27,15 +27,15 @@ export class Login {
     if (this.loading()) {
       return;
     }
-    const email = this.email.trim();
+    const username = this.username.trim();
     const password = this.password;
-    if (!email || !password) {
-      this.error.set('Ingrese su correo electrónico y contraseña.');
+    if (!username || !password) {
+      this.error.set('Ingrese su usuario o identificador y contraseña.');
       return;
     }
     this.loading.set(true);
     this.error.set(null);
-    this.auth.login({ email, password }).subscribe({
+    this.auth.login({ username, password }).subscribe({
       next: () => {
         this.loading.set(false);
         const returnUrl = this.route.snapshot.queryParamMap.get('returnUrl');

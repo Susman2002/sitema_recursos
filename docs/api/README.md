@@ -21,7 +21,8 @@ Todos los endpoints responden JSON con el formato de error uniforme
 
 ## Autenticación
 
-1. `POST /api/auth/login` devuelve `accessToken` (JWT HS256 en memoria) y fija la cookie
+1. `POST /api/auth/login` recibe `{ "username": "<nickname>", "password": "<clave>" }`
+   (el correo ya no autentica), devuelve `accessToken` (JWT HS256 en memoria) y fija la cookie
    `rrhh_refresh` (`HttpOnly`, `SameSite=Strict`, `Path=/api/auth`).
 2. Las peticiones protegidas envían `Authorization: Bearer <accessToken>`.
 3. Ante `401`, la web llama una vez a `POST /api/auth/refresh` (con `withCredentials`) para

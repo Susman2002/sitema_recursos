@@ -9,6 +9,7 @@ import { Shell } from './shell';
 function userWith(permissions: PermissionCode[]): AuthUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
+    username: 'demo',
     email: 'demo@agemed.test',
     firstName: 'Demo',
     lastName: 'Prueba',
@@ -41,6 +42,20 @@ function setup(permissions: PermissionCode[]): HTMLElement {
 }
 
 describe('Shell', () => {
+  it('muestra la barra lateral con marca, usuario y navegación con iconos', () => {
+    const element = setup([]);
+    const sidebar = element.querySelector('aside.shell__sidebar');
+    expect(sidebar).not.toBeNull();
+    const text = sidebar?.textContent ?? '';
+    expect(text).toContain('AGEMED');
+    expect(text).toContain('Demo Prueba');
+    expect(text).toContain('demo');
+    expect(text).toContain('demo@agemed.test');
+    expect(text).toContain('Cambiar contraseña');
+    expect(text).toContain('Salir');
+    expect(sidebar?.querySelector('nav a i.pi') ?? null).not.toBeNull();
+  });
+
   it('oculta enlaces administrativos cuando el usuario no tiene permisos', () => {
     const element = setup([]);
     const links = Array.from(element.querySelectorAll('nav a')).map((link) =>

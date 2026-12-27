@@ -11,8 +11,8 @@
 | --- | --- | --- |
 | `work_schedules` | Catálogo de tipos de horario | `code` único; tipo en `CONTINUO`, `DISCONTINUO`, `LACTANCIA`, `ESTUDIANTIL_DOCENCIA`; minutos de descanso, clases, reposición y tolerancia con `CHECK` |
 | `schedule_segments` | Segmentos horarios (`JORNADA`, `CLASES`, `DESCANSO`) | `start_time < end_time`; orden único por horario; `ON DELETE CASCADE` al eliminar un horario sin asignaciones |
-| `employee_schedule_assignments` | Asignaciones individuales con vigencia e historial | `valid_to IS NULL OR valid_to >= valid_from`; inicio único por funcionario; solapamientos rechazados en transacción; `schedule_id` con `ON DELETE RESTRICT` |
-| `cas_records` | Registros CAS de antigüedad reconocida con evidencia | Único por `(employee_id, effective_date, recognized_seniority_date)`; cada alta actualiza la antigüedad del funcionario y agrega historial laboral en la misma transacción |
+| `employee_schedule_assignments` | Asignaciones individuales con vigencia e historial | `valid_to IS NULL OR valid_to >= valid_from`; inicio único por funcionario; solapamientos rechazados en transacción salvo `replaceOverlapping = true`, que cierra las asignaciones anteriores el día previo a `validFrom` y reemplaza en sitio si inician el mismo día; `schedule_id` con `ON DELETE RESTRICT` |
+| `cas_records` | Tabla legada de registros CAS manuales (sin altas nuevas) | Conserva la restricción única por `(employee_id, effective_date, recognized_seniority_date)`; el historial CAS vigente se calcula en consulta desde `employees.recognized_seniority_date` y los tramos de `vacation_entitlement_*`; `POST /api/employees/:id/cas-records` responde `405 CAS_MANUAL_DISABLED` |
 | `vacation_entitlement_versions` | Versiones de escala de derechos anuales | `version_number` y `effective_from` únicos; estado `PENDING_RRHH` o `CONFIRMED` |
 | `vacation_entitlement_ranges` | Tramos de antigüedad de una versión | `min_years >= 0`, `max_years > min_years` o nulo, `NUMERIC(8,4)` para `annual_days` |
 | `vacation_accrual_versions` | Versiones de tasas diarias propuestas | `status = 'PENDING_RRHH'`; `version_number` y `effective_from` únicos |
@@ -48,13 +48,18 @@
 ```text
 work_schedules 1──N schedule_segments
 work_schedules 1──N employee_schedule_assignments N──1 employees
-employees 1──N cas_records
+employees 1──N cas_records        (legado; sin altas nuevas)
 vacation_entitlement_versions 1──N vacation_entitlement_ranges
 vacation_accrual_versions 1──N vacation_accrual_rates
 work_calendars 1──N holidays
 initial_balance_imports 1──N vacation_initial_balances N──1 employees
 initial_balance_imports 1──N vacation_ledger
 ```
+
+El historial CAS no persiste filas nuevas: se deriva en consulta de `employees.recognized_seniority_date`
+y de los tramos de `vacation_entitlement_versions`/`vacation_entitlement_ranges` vigentes a la fecha
+consultada (`GET /api/employees/:id/cas-records`). `cas_records` permanece en el esquema únicamente como
+legado de la migración `0003`.
 
 ## 4. Reglas pendientes que permanecen sin resolver
 
@@ -73,5 +78,6 @@ initial_balance_imports 1──N vacation_ledger
 
 - Horarios demo: `CONT-0800`, `DISC-0800`, `LACT-0930`, `DOC-MANANA`.
 - Asignaciones demo para `DIR-001`, `RRHH-001`, `SIS-001`, `SIS-002` (docencia) y `SIS-003`.
-- Registros CAS ficticios y gestiones 2026/2027 con feriados demo no oficiales.
+- La semilla ya no inserta registros en `cas_records`; el historial CAS se calcula automáticamente a partir de la antigüedad reconocida de cada funcionario demo.
+- Gestiones 2026/2027 con feriados demo no oficiales.
 - No se precargan saldos iniciales.

@@ -23,6 +23,7 @@
         <thead>
           <tr>
             <th>Nombre</th>
+            <th>Usuario</th>
             <th>Correo</th>
             <th>Roles</th>
             <th>Estado</th>
@@ -34,6 +35,7 @@
           @for (user of users(); track user.id) {
             <tr>
               <td>{{ user.firstName }} {{ user.lastName }}</td>
+              <td><strong>{{ user.username }}</strong></td>
               <td>{{ user.email }}</td>
               <td>
                 <div class="badge-list">
@@ -111,7 +113,29 @@
       />
     </div>
 
-    @if (form.id === null) {
+    @if (form.id !== null) {
+      <div class="field">
+        <label for="user-username">Usuario (para iniciar sesión)</label>
+        <input
+          pInputText
+          id="user-username"
+          name="username"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="50"
+          [(ngModel)]="form.username"
+        />
+      </div>
+      <p class="muted">
+        El correo no se modifica. Para cambiar la contraseña, el usuario debe usar la opción
+        «Cambiar contraseña».
+      </p>
+    } @else {
+      <p class="muted">
+        El nombre de usuario se genera automáticamente (inicial del nombre + primer apellido); si
+        coincide con otro, se agrega un número. Podrá editarlo después.
+      </p>
       <div class="field">
         <label for="user-password">Contraseña inicial (mínimo 8 caracteres)</label>
         <input
@@ -123,11 +147,6 @@
           [(ngModel)]="form.password"
         />
       </div>
-    } @else {
-      <p class="muted">
-        El correo no se modifica. Para cambiar la contraseña, el usuario debe usar la opción
-        «Cambiar contraseña».
-      </p>
     }
 
     <div class="field">

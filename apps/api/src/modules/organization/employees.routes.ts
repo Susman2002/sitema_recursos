@@ -1,8 +1,8 @@
 import type { Pool } from 'pg';
 import { Router, type RequestHandler } from 'express';
 import { asyncHandler } from '../../shared/http.js';
-import { forbidden } from '../../shared/errors.js';
-import { requiredUuid } from '../../shared/validation.js';
+import { forbidden, methodNotAllowed } from '../../shared/errors.js';
+import { requiredDate, requiredUuid } from '../../shared/validation.js';
 import {
   getAuth,
   requirePermission,
@@ -114,17 +114,23 @@ export function createEmployeesRouter(pool: Pool, authenticate: RequestHandler):
     requirePermission('vacation-rules.read'),
     asyncHandler(async (req, res) => {
       const id = requiredUuid(req.params.id, 'id');
-      res.status(200).json(await casService.list(id));
+      const asOfDate =
+        req.query.asOfDate === undefined
+          ? undefined
+          : requiredDate(req.query.asOfDate, 'asOfDate');
+      res.status(200).json(await casService.list(id, asOfDate));
     }),
   );
 
   router.post(
     '/:id/cas-records',
     requirePermission('vacation-rules.write'),
-    asyncHandler(async (req, res) => {
-      const id = requiredUuid(req.params.id, 'id');
-      const record = await casService.create(getAuth(req).id, id, req.body);
-      res.status(201).json(record);
+    asyncHandler(async (req) => {
+      requiredUuid(req.params.id, 'id');
+      throw methodNotAllowed(
+        'El historial CAS se calcula automáticamente según la antigüedad reconocida y no admite registros manuales',
+        'CAS_MANUAL_DISABLED',
+      );
     }),
   );
 

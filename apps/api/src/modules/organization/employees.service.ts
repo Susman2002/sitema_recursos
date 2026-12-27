@@ -1,26 +1,49 @@
-import type {
-  Employee,
-  EmploymentRecord,
-  EmploymentStatus,
-  SupervisorAssignment,
+import {
+  EMPLOYEE_ACCESS_ROLES,
+  type Employee,
+  type EmployeeAccessRole,
+  type EmploymentRecord,
+  type EmploymentStatus,
+  type SupervisorAssignment,
 } from '@rrhh/contracts';
 import type { Pool } from 'pg';
-import { isUniqueViolation, queryOne, withTransaction } from '../../database/pool.js';
+import { assertPasswordPolicy, hashPassword } from '../../auth/password.js';
+import {
+  isUniqueViolation,
+  queryOne,
+  uniqueViolationConstraint,
+  withTransaction,
+} from '../../database/pool.js';
+import { todayIsoLocal } from '../../shared/dates.js';
 import { badRequest, conflict, notFound } from '../../shared/errors.js';
 import {
   optionalDate,
   optionalEmail,
+  optionalPhone,
   optionalString,
   optionalUuid,
   requireObject,
   requiredDate,
   requiredEnum,
+  requiredPersonName,
   requiredString,
+  requiredUsername,
   requiredUuid,
 } from '../../shared/validation.js';
 import { recordAudit } from '../audit/audit.service.js';
 
 const EMPLOYMENT_STATUSES: readonly EmploymentStatus[] = ['ACTIVO', 'INACTIVO'];
+const SYNTHETIC_EMAIL_DOMAIN = 'sin-correo.invalid';
+
+function parseTemporaryPassword(value: unknown): string {
+  try {
+    return assertPasswordPolicy(value);
+  } catch (error) {
+    throw badRequest(
+      error instanceof Error ? error.message : 'La contraseña temporal no cumple la política',
+    );
+  }
+}
 
 interface EmployeeRow {
   id: string;
@@ -256,22 +279,58 @@ export class EmployeesService {
     const institutionalId = requiredString(input.institutionalId, 'institutionalId', {
       max: 50,
     }).toUpperCase();
-    const firstName = requiredString(input.firstName, 'firstName', { max: 100 });
-    const lastName = requiredString(input.lastName, 'lastName', { max: 100 });
+    const firstName = requiredPersonName(input.firstName, 'firstName');
+    const lastName = requiredPersonName(input.lastName, 'lastName');
     const email = optionalEmail(input.email) ?? null;
-    const phone = optionalString(input.phone, 'phone', { max: 30 }) ?? null;
+    const phone = optionalPhone(input.phone, 'phone') ?? null;
     const departmentId = requiredUuid(input.departmentId, 'departmentId');
     const position = requiredString(input.position, 'position', { max: 150 });
-    const hireDate = requiredDate(input.hireDate, 'hireDate');
     const recognizedSeniorityDate = requiredDate(
       input.recognizedSeniorityDate,
       'recognizedSeniorityDate',
     );
+    if (recognizedSeniorityDate >= todayIsoLocal()) {
+      throw badRequest(
+        'La fecha reconocida de antigüedad debe ser anterior al día de hoy',
+        'INVALID_SENIORITY_DATE',
+      );
+    }
+    const hireDate = optionalDate(input.hireDate, 'hireDate') ?? recognizedSeniorityDate;
     const employmentStatus =
       input.employmentStatus !== undefined
         ? requiredEnum(input.employmentStatus, 'employmentStatus', EMPLOYMENT_STATUSES)
         : 'ACTIVO';
     const userId = optionalUuid(input.userId, 'userId') ?? null;
+    const roleProvided = input.role !== undefined;
+    const temporaryPasswordProvided = input.temporaryPassword !== undefined;
+    if (roleProvided !== temporaryPasswordProvided) {
+      throw badRequest(
+        'Debe indicar role y temporaryPassword para crear el acceso del funcionario',
+      );
+    }
+    let access: {
+      role: EmployeeAccessRole;
+      username: string;
+      email: string;
+      passwordHash: string;
+    } | null = null;
+    if (roleProvided) {
+      if (userId) {
+        throw badRequest(
+          'No puede vincular un usuario existente y crear un acceso nuevo al mismo tiempo',
+        );
+      }
+      const role = requiredEnum(input.role, 'role', EMPLOYEE_ACCESS_ROLES);
+      const password = parseTemporaryPassword(input.temporaryPassword);
+      const username = requiredUsername(institutionalId, 'institutionalId');
+      const passwordHash = await hashPassword(password);
+      access = {
+        role,
+        username,
+        email: email ?? `${username}@${SYNTHETIC_EMAIL_DOMAIN}`,
+        passwordHash,
+      };
+    }
 
     const department = await this.pool.query('SELECT 1 FROM departments WHERE id = $1', [
       departmentId,
@@ -288,6 +347,53 @@ export class EmployeesService {
 
     try {
       const id = await withTransaction(this.pool, async (client) => {
+        let linkedUserId = userId;
+        let createdUserId: string | null = null;
+        if (access) {
+          const existingEmail = await client.query(
+            'SELECT 1 FROM users WHERE lower(email) = lower($1)',
+            [access.email],
+          );
+          if (existingEmail.rowCount && existingEmail.rowCount > 0) {
+            throw conflict('Ya existe un usuario con ese correo electrónico', 'EMAIL_EXISTS');
+          }
+          const existingUsername = await client.query(
+            'SELECT 1 FROM users WHERE lower(username) = lower($1)',
+            [access.username],
+          );
+          if (existingUsername.rowCount && existingUsername.rowCount > 0) {
+            throw conflict(
+              'Ya existe un usuario con ese identificador institucional como nombre de usuario',
+              'USERNAME_EXISTS',
+            );
+          }
+          const roleRow = await client.query<{ id: string }>(
+            'SELECT id FROM roles WHERE code = $1',
+            [access.role],
+          );
+          const roleId = roleRow.rows[0]?.id;
+          if (!roleId) {
+            throw new Error(`No existe el rol ${access.role}`);
+          }
+          const insertedUser = await client.query<{ id: string }>(
+            `INSERT INTO users (
+               email, username, first_name, last_name, password_hash, created_by, updated_by
+             )
+             VALUES ($1, $2, $3, $4, $5, $6, $6)
+             RETURNING id`,
+            [access.email, access.username, firstName, lastName, access.passwordHash, actorUserId],
+          );
+          createdUserId = insertedUser.rows[0]?.id ?? null;
+          if (!createdUserId) {
+            throw new Error('No se pudo crear el usuario del funcionario');
+          }
+          await client.query(
+            'INSERT INTO user_roles (user_id, role_id, assigned_by) VALUES ($1, $2, $3)',
+            [createdUserId, roleId, actorUserId],
+          );
+          linkedUserId = createdUserId;
+        }
+
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO employees (
              user_id, institutional_id, first_name, last_name, email, phone,
@@ -297,7 +403,7 @@ export class EmployeesService {
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
            RETURNING id`,
           [
-            userId,
+            linkedUserId,
             institutionalId,
             firstName,
             lastName,
@@ -332,19 +438,47 @@ export class EmployeesService {
             actorUserId,
           ],
         );
+        if (access && createdUserId) {
+          await recordAudit(client, {
+            actorUserId,
+            action: 'user.create',
+            entityType: 'user',
+            entityId: createdUserId,
+            outcome: 'SUCCESS',
+            detail: {
+              roles: [access.role],
+              username: access.username,
+              source: 'employee.create',
+            },
+          });
+        }
         await recordAudit(client, {
           actorUserId,
           action: 'employee.create',
           entityType: 'employee',
           entityId: newId,
           outcome: 'SUCCESS',
-          detail: { fields: ['institutionalId', 'departmentId', 'position'], userIdLinked: userId !== null },
+          detail: {
+            fields: ['institutionalId', 'departmentId', 'position'],
+            userIdLinked: linkedUserId !== null,
+            ...(access ? { accessRole: access.role, username: access.username } : {}),
+          },
         });
         return newId;
       });
       return this.getById(id);
     } catch (error) {
       if (isUniqueViolation(error)) {
+        const constraint = uniqueViolationConstraint(error);
+        if (constraint === 'users_username_lower_uidx') {
+          throw conflict(
+            'Ya existe un usuario con ese identificador institucional como nombre de usuario',
+            'USERNAME_EXISTS',
+          );
+        }
+        if (constraint === 'users_email_lower_uidx') {
+          throw conflict('Ya existe un usuario con ese correo electrónico', 'EMAIL_EXISTS');
+        }
         throw conflict(
           'Ya existe un funcionario con ese identificador institucional o usuario vinculado',
           'EMPLOYEE_EXISTS',
@@ -360,15 +494,15 @@ export class EmployeesService {
 
     const firstName =
       input.firstName !== undefined
-        ? requiredString(input.firstName, 'firstName', { max: 100 })
+        ? requiredPersonName(input.firstName, 'firstName')
         : undefined;
     const lastName =
       input.lastName !== undefined
-        ? requiredString(input.lastName, 'lastName', { max: 100 })
+        ? requiredPersonName(input.lastName, 'lastName')
         : undefined;
     const email = input.email !== undefined ? optionalEmail(input.email, 'email') : undefined;
     const phone =
-      input.phone !== undefined ? optionalString(input.phone, 'phone', { max: 30 }) : undefined;
+      input.phone !== undefined ? optionalPhone(input.phone, 'phone') : undefined;
     const departmentId =
       input.departmentId !== undefined
         ? requiredUuid(input.departmentId, 'departmentId')
@@ -383,6 +517,12 @@ export class EmployeesService {
       input.recognizedSeniorityDate !== undefined
         ? requiredDate(input.recognizedSeniorityDate, 'recognizedSeniorityDate')
         : undefined;
+    if (recognizedSeniorityDate !== undefined && recognizedSeniorityDate >= todayIsoLocal()) {
+      throw badRequest(
+        'La fecha reconocida de antigüedad debe ser anterior al día de hoy',
+        'INVALID_SENIORITY_DATE',
+      );
+    }
     const employmentStatus =
       input.employmentStatus !== undefined
         ? requiredEnum(input.employmentStatus, 'employmentStatus', EMPLOYMENT_STATUSES)

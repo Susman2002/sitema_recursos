@@ -67,6 +67,6 @@
 
 ## 3. Semillas y alcance
 
-- `npm run seed:dev -w api` **no precarga saldos iniciales**; solo datos demo de horarios, asignaciones, CAS y calendario.
+- `npm run seed:dev -w api` **no precarga saldos iniciales**; solo datos demo de horarios, asignaciones y calendario. El historial CAS se calcula automáticamente desde la antigüedad reconocida de los funcionarios demo.
 - Esta fase implementa la carga de saldos; el cálculo de disponibilidad, devengamiento, reservas y consumos de boletas se documenta en [`vacation-balances.md`](./vacation-balances.md) y [`vacation-requests.md`](./vacation-requests.md) (Etapa 4).
 - Errores comunes: `400 VALIDATION_ERROR` / `AUTHORIZATION_REQUIRED`, `401 TOKEN_*`, `403 FORBIDDEN`, `409 INITIAL_BALANCE_EXISTS` / `YEAR_CLOSED`, `422 INITIAL_BALANCE_INVALID`.

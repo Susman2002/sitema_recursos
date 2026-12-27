@@ -10,11 +10,11 @@ import { withTransaction } from '../../database/pool.js';
 import { AppError, badRequest, unauthorized } from '../../shared/errors.js';
 import {
   requireObject,
-  requiredEmail,
   requiredString,
+  requiredUsername,
 } from '../../shared/validation.js';
 import { recordAudit } from '../audit/audit.service.js';
-import { findAuthUserByEmail, findAuthUserById, toAuthUser } from './auth.repository.js';
+import { findAuthUserById, findAuthUserByUsername, toAuthUser } from './auth.repository.js';
 
 export interface AuthServiceOptions {
   pool: Pool;
@@ -109,10 +109,10 @@ export class AuthService {
 
   async login(body: unknown): Promise<IssuedSession> {
     const input = requireObject(body);
-    const email = requiredEmail(input.email);
+    const username = requiredUsername(input.username);
     const password = requiredString(input.password, 'password', { min: 1, max: 128 });
 
-    if (this.throttle.isBlocked(email)) {
+    if (this.throttle.isBlocked(username)) {
       await recordAudit(this.pool, {
         action: 'auth.login',
         entityType: 'user',
@@ -122,10 +122,10 @@ export class AuthService {
       throw new AppError(429, 'TOO_MANY_ATTEMPTS', 'Demasiados intentos fallidos. Intente nuevamente más tarde.');
     }
 
-    const user = await findAuthUserByEmail(this.pool, email);
+    const user = await findAuthUserByUsername(this.pool, username);
     if (!user) {
       await verifyPassword(password, await getDummyHash());
-      this.throttle.registerFailure(email);
+      this.throttle.registerFailure(username);
       await recordAudit(this.pool, {
         action: 'auth.login',
         entityType: 'user',
@@ -137,7 +137,7 @@ export class AuthService {
 
     const passwordOk = await verifyPassword(password, user.passwordHash);
     if (!passwordOk || !user.active) {
-      this.throttle.registerFailure(email);
+      this.throttle.registerFailure(username);
       await recordAudit(this.pool, {
         actorUserId: user.id,
         action: 'auth.login',
@@ -149,7 +149,7 @@ export class AuthService {
       throw unauthorized('Credenciales inválidas', 'INVALID_CREDENTIALS');
     }
 
-    this.throttle.clear(email);
+    this.throttle.clear(username);
     const now = this.now();
     const refreshToken = generateRefreshToken();
     const refreshTokenHash = hashRefreshToken(refreshToken);

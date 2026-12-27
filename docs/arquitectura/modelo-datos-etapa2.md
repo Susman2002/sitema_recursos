@@ -150,7 +150,8 @@ erDiagram
 | `permissions` | `description` | `TEXT` | Descripción funcional |
 | `role_permissions` | `role_id`, `permission_id` | `UUID` | PK compuesta; FK `ON DELETE CASCADE` |
 | `users` | `id` | `UUID` | PK |
-| `users` | `email` | `TEXT` | Obligatorio; índice único `users_email_lower_uidx` sobre `lower(email)` |
+| `users` | `username` | `TEXT` | Obligatorio desde `0009_usuario_nickname.sql`; login con nickname; formato `^[a-z0-9][a-z0-9._-]{1,49}$`; índice único `users_username_lower_uidx` sobre `lower(username)` |
+| `users` | `email` | `TEXT` | Obligatorio (dato de contacto); índice único `users_email_lower_uidx` sobre `lower(email)` |
 | `users` | `first_name`, `last_name` | `TEXT` | Obligatorios (API máximo 100 caracteres) |
 | `users` | `password_hash` | `TEXT` | Hash `scrypt`; nunca se expone por API |
 | `users` | `active` | `BOOLEAN` | `TRUE` por defecto; baja lógica |
@@ -182,11 +183,11 @@ erDiagram
 | `employees` | `id` | `UUID` | PK |
 | `employees` | `user_id` | `UUID` | Único, FK a `users(id)` `ON DELETE SET NULL`; vínculo opcional con usuario |
 | `employees` | `institutional_id` | `TEXT` | Único; identificador institucional normalizado a mayúsculas (máx. 50) |
-| `employees` | `first_name`, `last_name` | `TEXT` | Obligatorios (máx. 100) |
-| `employees` | `email`, `phone` | `TEXT` | Opcionales; email validado; teléfono máx. 30 |
+| `employees` | `first_name`, `last_name` | `TEXT` | Obligatorios (máx. 100); la API solo acepta letras y espacios |
+| `employees` | `email`, `phone` | `TEXT` | Opcionales; email con formato válido; teléfono solo dígitos, máx. 8 |
 | `employees` | `department_id` | `UUID` | FK a `departments(id)` `ON DELETE RESTRICT`; índice |
 | `employees` | `position` | `TEXT` | Cargo (máx. 150) |
-| `employees` | `hire_date` | `DATE` | Fecha de ingreso (`YYYY-MM-DD`) |
+| `employees` | `hire_date` | `DATE` | Fecha de ingreso administrativa (`YYYY-MM-DD`); en el alta se deriva de `recognized_seniority_date` si se omite y la interfaz ya no la solicita |
 | `employees` | `recognized_seniority_date` | `DATE` | Fecha reconocida por RR. HH. para antigüedad |
 | `employees` | `employment_status` | `TEXT` | `ACTIVO` o `INACTIVO` (baja lógica); por defecto `ACTIVO` |
 | `employees` | `created_at`, `updated_at` | `TIMESTAMPTZ` | Instantes de alta y modificación |

@@ -96,11 +96,12 @@ test(
     let selectedClosureYear: number | null = null;
 
     const adminEmail = `admin.${key}@etapa4.agemed.test`;
+    const adminUsername = `admin_${key}`;
     const adminHash = await hashPassword(PASSWORD);
     const adminInsert = await activePool.query<{ id: string }>(
-      `INSERT INTO users (email, first_name, last_name, password_hash)
-       VALUES ($1, 'Admin', 'Etapa4', $2) RETURNING id`,
-      [adminEmail, adminHash],
+      `INSERT INTO users (email, username, first_name, last_name, password_hash)
+       VALUES ($1, $2, 'Admin', 'Etapa4', $3) RETURNING id`,
+      [adminEmail, adminUsername, adminHash],
     );
     const adminId = must(adminInsert.rows[0], 'No se creó el admin de pruebas').id;
     createdUserIds.push(adminId);
@@ -155,8 +156,8 @@ test(
       };
     };
 
-    const login = (email: string, password: string) =>
-      request<AuthResponse>('POST', '/api/auth/login', { body: { email, password } });
+    const login = (username: string, password: string) =>
+      request<AuthResponse>('POST', '/api/auth/login', { body: { username, password } });
 
     const seedMovement = async (
       employeeId: string,
@@ -219,7 +220,7 @@ test(
       let closureYear = 0;
 
       await t.test('preparación de usuarios, permisos y datos aislados', async () => {
-        const adminLogin = await login(adminEmail, PASSWORD);
+        const adminLogin = await login(adminUsername, PASSWORD);
         assert.equal(adminLogin.status, 200);
         adminToken = adminLogin.body.accessToken;
         for (const permission of [
@@ -238,19 +239,23 @@ test(
 
         const createUser = async (label: string, role: string) => {
           const email = `${label}.${key}@etapa4.agemed.test`;
-          const created = await request<{ id: string; permissions: string[] }>('POST', '/api/users', {
-            token: adminToken,
-            body: {
-              email,
-              firstName: label,
-              lastName: suffix,
-              password: PASSWORD,
-              roles: [role],
+          const created = await request<{ id: string; username: string; permissions: string[] }>(
+            'POST',
+            '/api/users',
+            {
+              token: adminToken,
+              body: {
+                email,
+                firstName: label,
+                lastName: suffix,
+                password: PASSWORD,
+                roles: [role],
+              },
             },
-          });
+          );
           assert.equal(created.status, 201, `crear usuario ${label}`);
           createdUserIds.push(created.body.id);
-          const logged = await login(email, PASSWORD);
+          const logged = await login(created.body.username, PASSWORD);
           assert.equal(logged.status, 200, `login ${label}`);
           return {
             id: created.body.id,

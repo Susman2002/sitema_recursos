@@ -1,12 +1,13 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { EMPLOYEE_ACCESS_ROLES } from '@rrhh/contracts';
 import type {
   CasRecord,
-  CreateCasRecordRequest,
   CreateEmployeeRequest,
   CreateScheduleAssignmentRequest,
   Department,
   Employee,
+  EmployeeAccessRole,
   EmployeeScheduleAssignment,
   EmploymentRecord,
   EmploymentStatus,
@@ -34,16 +35,10 @@ interface EmployeeForm {
   phone: string;
   departmentId: string;
   position: string;
-  hireDate: string;
   recognizedSeniorityDate: string;
   employmentStatus: EmploymentStatus;
-}
-
-interface CasForm {
-  recognizedSeniorityDate: string;
-  effectiveDate: string;
-  evidenceReference: string;
-  notes: string;
+  role: EmployeeAccessRole;
+  temporaryPassword: string;
 }
 
 interface ScheduleAssignForm {
@@ -51,23 +46,33 @@ interface ScheduleAssignForm {
   validFrom: string;
   validTo: string;
   notes: string;
+  replaceOverlapping: boolean;
 }
 
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+const PERSON_NAME_PATTERN = /^[\p{L} ]+$/u;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_PATTERN = /^\d{1,8}$/;
+const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,49}$/;
+
+function formatLocalDate(date: Date): string {
+  const year = String(date.getFullYear()).padStart(4, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
-function emptyCasForm(): CasForm {
-  return {
-    recognizedSeniorityDate: '',
-    effectiveDate: todayIso(),
-    evidenceReference: '',
-    notes: '',
-  };
+function todayIsoLocal(): string {
+  return formatLocalDate(new Date());
 }
 
 function emptyScheduleAssignForm(): ScheduleAssignForm {
-  return { scheduleId: '', validFrom: todayIso(), validTo: '', notes: '' };
+  return {
+    scheduleId: '',
+    validFrom: todayIsoLocal(),
+    validTo: '',
+    notes: '',
+    replaceOverlapping: true,
+  };
 }
 
 function emptyForm(departmentId = ''): EmployeeForm {
@@ -80,9 +85,10 @@ function emptyForm(departmentId = ''): EmployeeForm {
     phone: '',
     departmentId,
     position: '',
-    hireDate: '',
     recognizedSeniorityDate: '',
     employmentStatus: 'ACTIVO',
+    role: 'FUNCIONARIO',
+    temporaryPassword: '',
   };
 }
 
@@ -99,7 +105,9 @@ export class EmployeesPage implements OnInit {
   protected readonly departments = signal<Department[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
+  protected readonly success = signal<string | null>(null);
   protected readonly selfMissing = signal(false);
+  protected readonly accessRoles = EMPLOYEE_ACCESS_ROLES;
 
   protected readonly dialogVisible = signal(false);
   protected readonly submitting = signal(false);
@@ -116,9 +124,6 @@ export class EmployeesPage implements OnInit {
   protected readonly detailCas = signal<CasRecord[]>([]);
   protected readonly detailCasLoading = signal(false);
   protected readonly detailCasError = signal<string | null>(null);
-  protected readonly detailCasSuccess = signal<string | null>(null);
-  protected readonly casSubmitting = signal(false);
-  protected casForm: CasForm = emptyCasForm();
 
   protected readonly detailSchedules = signal<EmployeeScheduleAssignment[]>([]);
   protected readonly detailSchedulesLoading = signal(false);
@@ -161,8 +166,51 @@ export class EmployeesPage implements OnInit {
     return this.auth.hasPermission('vacation-rules.read');
   }
 
-  protected canWriteCas(): boolean {
-    return this.auth.hasPermission('vacation-rules.write');
+  protected maxSeniorityDate(): string {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    return formatLocalDate(yesterday);
+  }
+
+  protected roleLabel(role: EmployeeAccessRole): string {
+    if (role === 'RRHH') {
+      return 'Recursos Humanos (RRHH)';
+    }
+    if (role === 'APROBADOR') {
+      return 'Aprobador (APROBADOR)';
+    }
+    return 'Funcionario (FUNCIONARIO)';
+  }
+
+  protected sanitizePhone(value: string): string {
+    return value.replace(/\D/g, '').slice(0, 8);
+  }
+
+  protected onPhoneInput(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const sanitized = this.sanitizePhone(input.value);
+    this.form.phone = sanitized;
+    if (input.value !== sanitized) {
+      input.value = sanitized;
+    }
+  }
+
+  protected casStatusLabel(status: CasRecord['status']): string {
+    return status === 'VIGENTE' ? 'Vigente' : 'Finalizado';
+  }
+
+  protected casSummary(): string | null {
+    const first = this.detailCas()[0];
+    if (!first) {
+      return null;
+    }
+    const ruleStatus =
+      first.ruleStatus === 'PENDING_RRHH' ? 'Pendiente RR. HH.' : 'Confirmada';
+    return `Antigüedad cumplida: ${first.completedYears} año(s) al ${first.asOfDate} · Escala v${first.versionNumber} (${ruleStatus})`;
+  }
+
+  protected casWarnings(): string[] {
+    return this.detailCas()[0]?.warnings ?? [];
   }
 
   protected loadDepartments(): void {
@@ -212,6 +260,7 @@ export class EmployeesPage implements OnInit {
   protected openCreate(): void {
     this.form = emptyForm(this.departments()[0]?.id ?? '');
     this.formError.set(null);
+    this.success.set(null);
     this.dialogVisible.set(true);
   }
 
@@ -225,9 +274,10 @@ export class EmployeesPage implements OnInit {
       phone: employee.phone ?? '',
       departmentId: employee.departmentId,
       position: employee.position,
-      hireDate: employee.hireDate,
       recognizedSeniorityDate: employee.recognizedSeniorityDate,
       employmentStatus: employee.employmentStatus,
+      role: 'FUNCIONARIO',
+      temporaryPassword: '',
     };
     this.formError.set(null);
     this.dialogVisible.set(true);
@@ -242,7 +292,6 @@ export class EmployeesPage implements OnInit {
     const lastName = this.form.lastName.trim();
     const position = this.form.position.trim();
     const departmentId = this.form.departmentId;
-    const hireDate = this.form.hireDate;
     const recognizedSeniorityDate = this.form.recognizedSeniorityDate;
     const editingId = this.form.id;
 
@@ -252,17 +301,55 @@ export class EmployeesPage implements OnInit {
       !lastName ||
       !position ||
       !departmentId ||
-      !hireDate ||
       !recognizedSeniorityDate
     ) {
       this.formError.set('Complete los campos obligatorios del funcionario.');
       return;
     }
-
-    const email = this.form.email.trim() || null;
-    const phone = this.form.phone.trim() || null;
+    if (!PERSON_NAME_PATTERN.test(firstName)) {
+      this.formError.set('Los nombres solo pueden contener letras y espacios.');
+      return;
+    }
+    if (!PERSON_NAME_PATTERN.test(lastName)) {
+      this.formError.set('Los apellidos solo pueden contener letras y espacios.');
+      return;
+    }
+    const emailValue = this.form.email.trim();
+    const email = emailValue || null;
+    if (email !== null && !EMAIL_PATTERN.test(email)) {
+      this.formError.set('El correo electrónico no tiene un formato válido.');
+      return;
+    }
+    const phoneValue = this.form.phone.trim();
+    const phone = phoneValue || null;
+    if (phone !== null && !PHONE_PATTERN.test(phone)) {
+      this.formError.set('El teléfono solo puede contener números y un máximo de 8 dígitos.');
+      return;
+    }
+    if (recognizedSeniorityDate >= todayIsoLocal()) {
+      this.formError.set(
+        'La fecha reconocida de antigüedad debe ser anterior al día de hoy.',
+      );
+      return;
+    }
+    if (!editingId) {
+      if (!USERNAME_PATTERN.test(institutionalId.toLowerCase())) {
+        this.formError.set(
+          'El identificador institucional debe tener entre 2 y 50 caracteres y solo usar letras, números, punto, guion o guion bajo para poder iniciar sesión.',
+        );
+        return;
+      }
+      if (
+        this.form.temporaryPassword.length < 8 ||
+        this.form.temporaryPassword.length > 128
+      ) {
+        this.formError.set('La contraseña temporal debe tener entre 8 y 128 caracteres.');
+        return;
+      }
+    }
     this.submitting.set(true);
     this.formError.set(null);
+    this.success.set(null);
 
     const request$ = editingId
       ? this.api.patch<Employee>(`/employees/${editingId}`, {
@@ -272,7 +359,6 @@ export class EmployeesPage implements OnInit {
           phone,
           departmentId,
           position,
-          hireDate,
           recognizedSeniorityDate,
           employmentStatus: this.form.employmentStatus,
         } satisfies UpdateEmployeeRequest)
@@ -284,15 +370,21 @@ export class EmployeesPage implements OnInit {
           phone,
           departmentId,
           position,
-          hireDate,
           recognizedSeniorityDate,
           employmentStatus: this.form.employmentStatus,
+          role: this.form.role,
+          temporaryPassword: this.form.temporaryPassword,
         } satisfies CreateEmployeeRequest);
 
     request$.subscribe({
       next: () => {
         this.submitting.set(false);
         this.dialogVisible.set(false);
+        if (!editingId) {
+          this.success.set(
+            `Funcionario creado. Podrá iniciar sesión con el identificador ${institutionalId} y la contraseña temporal asignada.`,
+          );
+        }
         this.load();
       },
       error: (error: unknown) => {
@@ -310,9 +402,7 @@ export class EmployeesPage implements OnInit {
     this.detailSchedules.set([]);
     this.detailCasError.set(null);
     this.detailSchedulesError.set(null);
-    this.detailCasSuccess.set(null);
     this.detailSchedulesSuccess.set(null);
-    this.casForm = emptyCasForm();
     this.scheduleAssignForm = emptyScheduleAssignForm();
     this.detailError.set(null);
     this.detailLoading.set(true);
@@ -390,49 +480,6 @@ export class EmployeesPage implements OnInit {
     });
   }
 
-  protected saveCas(): void {
-    const employee = this.detailEmployee();
-    if (!employee || this.casSubmitting() || !this.canWriteCas()) {
-      return;
-    }
-    const recognizedSeniorityDate = this.casForm.recognizedSeniorityDate;
-    const effectiveDate = this.casForm.effectiveDate;
-    const evidenceReference = this.casForm.evidenceReference.trim();
-    if (!recognizedSeniorityDate || !effectiveDate || evidenceReference.length < 3) {
-      this.detailCasError.set(
-        'Indique la fecha reconocida de antigüedad, la fecha efectiva y la referencia de respaldo.',
-      );
-      return;
-    }
-    this.casSubmitting.set(true);
-    this.detailCasError.set(null);
-    this.detailCasSuccess.set(null);
-    this.api
-      .post<CasRecord>(`/employees/${employee.id}/cas-records`, {
-        recognizedSeniorityDate,
-        effectiveDate,
-        evidenceReference,
-        notes: this.casForm.notes.trim() || null,
-      } satisfies CreateCasRecordRequest)
-      .subscribe({
-        next: () => {
-          this.casSubmitting.set(false);
-          this.casForm = emptyCasForm();
-          this.detailCasSuccess.set('Registro CAS guardado; la antigüedad reconocida fue actualizada.');
-          this.loadDetailCas(employee.id);
-          this.api.get<Employee>(`/employees/${employee.id}`).subscribe({
-            next: (updated) => this.detailEmployee.set(updated),
-            error: () => undefined,
-          });
-          this.load();
-        },
-        error: (error: unknown) => {
-          this.casSubmitting.set(false);
-          this.detailCasError.set(apiErrorMessage(error, 'No se pudo guardar el registro CAS.'));
-        },
-      });
-  }
-
   protected assignSchedule(): void {
     const employee = this.detailEmployee();
     if (!employee || this.scheduleAssignSubmitting() || !this.canWriteSchedules()) {
@@ -440,6 +487,7 @@ export class EmployeesPage implements OnInit {
     }
     const scheduleId = this.scheduleAssignForm.scheduleId;
     const validFrom = this.scheduleAssignForm.validFrom;
+    const replaceOverlapping = this.scheduleAssignForm.replaceOverlapping;
     if (!scheduleId || !validFrom) {
       this.detailSchedulesError.set('Seleccione un horario y la fecha de inicio de vigencia.');
       return;
@@ -453,12 +501,17 @@ export class EmployeesPage implements OnInit {
         validFrom,
         validTo: this.scheduleAssignForm.validTo || null,
         notes: this.scheduleAssignForm.notes.trim() || null,
+        replaceOverlapping,
       } satisfies CreateScheduleAssignmentRequest)
       .subscribe({
         next: () => {
           this.scheduleAssignSubmitting.set(false);
           this.scheduleAssignForm = emptyScheduleAssignForm();
-          this.detailSchedulesSuccess.set('Asignación de horario registrada.');
+          this.detailSchedulesSuccess.set(
+            replaceOverlapping
+              ? 'Horario registrado; las asignaciones anteriores se cerraron el día previo al inicio de vigencia.'
+              : 'Asignación de horario registrada.',
+          );
           this.loadDetailSchedules(employee.id);
         },
         error: (error: unknown) => {
