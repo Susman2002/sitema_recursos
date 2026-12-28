@@ -1,12 +1,13 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type {
-  InitialBalanceCommitResult,
-  InitialBalanceImportRequest,
-  InitialBalanceOverview,
-  InitialBalancePreview,
-  InitialBalanceReconciliation,
-  InitialBalanceRowInput,
+import {
+  INITIAL_BALANCE_CSV_MIME_TYPE,
+  INITIAL_BALANCE_FILE_MAX_BYTES,
+  INITIAL_BALANCE_XLSX_MIME_TYPE,
+  type InitialBalanceCommitResult,
+  type InitialBalanceOverview,
+  type InitialBalancePreview,
+  type InitialBalanceReconciliation,
 } from '@rrhh/contracts';
 import { forkJoin } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
@@ -16,6 +17,7 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
 import { ApiClient } from '../../core/api-client';
 import { AuthService } from '../../core/auth.service';
+import { triggerBlobDownload } from '../../core/download';
 import { apiErrorMessage } from '../../core/http-error';
 
 interface ImportForm {
@@ -23,11 +25,37 @@ interface ImportForm {
   sourceReference: string;
   authorizationReference: string;
   notes: string;
-  rowsText: string;
 }
+
+type TemplateFormat = 'xlsx' | 'csv';
 
 function currentYear(): number {
   return new Date().getFullYear();
+}
+
+function fileContentType(file: File): string {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith('.xlsx')) {
+    return INITIAL_BALANCE_XLSX_MIME_TYPE;
+  }
+  if (lower.endsWith('.csv')) {
+    return INITIAL_BALANCE_CSV_MIME_TYPE;
+  }
+  return file.type || 'application/octet-stream';
+}
+
+function validateBalanceFile(file: File): string | null {
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith('.xlsx') && !lower.endsWith('.csv')) {
+    return 'Seleccione un archivo Excel (.xlsx) o CSV (.csv).';
+  }
+  if (file.size === 0) {
+    return 'El archivo está vacío.';
+  }
+  if (file.size > INITIAL_BALANCE_FILE_MAX_BYTES) {
+    return `El archivo supera el tamaño máximo permitido (${INITIAL_BALANCE_FILE_MAX_BYTES / (1024 * 1024)} MB).`;
+  }
+  return null;
 }
 
 @Component({
@@ -51,8 +79,10 @@ export class InitialBalancesPage implements OnInit {
   protected readonly dialogVisible = signal(false);
   protected readonly previewing = signal(false);
   protected readonly committing = signal(false);
+  protected readonly downloadingTemplate = signal<TemplateFormat | null>(null);
   protected readonly formError = signal<string | null>(null);
   protected readonly preview = signal<InitialBalancePreview | null>(null);
+  protected readonly selectedFile = signal<File | null>(null);
   protected readonly lastCommit = signal<InitialBalanceCommitResult | null>(null);
 
   protected form: ImportForm = this.emptyForm();
@@ -71,7 +101,6 @@ export class InitialBalancesPage implements OnInit {
       sourceReference: '',
       authorizationReference: '',
       notes: '',
-      rowsText: '[\n  {"institutionalId": "DIR-001", "balanceDays": "15", "carriedOverDays": "0", "evidenceReference": "ACTA-001"}\n]',
     };
   }
 
@@ -108,25 +137,36 @@ export class InitialBalancesPage implements OnInit {
     this.form = this.emptyForm();
     this.formError.set(null);
     this.preview.set(null);
+    this.selectedFile.set(null);
     this.dialogVisible.set(true);
   }
 
-  protected parseRows(): { rows: InitialBalanceRowInput[]; error: string | null } {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(this.form.rowsText);
-    } catch {
-      return { rows: [], error: 'Las filas deben ser un arreglo JSON válido.' };
+  protected onFileSelected(event: Event): void {
+    this.formError.set(null);
+    this.preview.set(null);
+    const input = event.target as HTMLInputElement;
+    const file = input.files && input.files.length > 0 ? input.files[0] : null;
+    if (!file) {
+      this.selectedFile.set(null);
+      return;
     }
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return { rows: [], error: 'Ingrese al menos una fila en el arreglo JSON.' };
+    const validation = validateBalanceFile(file);
+    if (validation) {
+      this.formError.set(validation);
+      this.selectedFile.set(null);
+      input.value = '';
+      return;
     }
-    return { rows: parsed as InitialBalanceRowInput[], error: null };
+    this.selectedFile.set(file);
+    if (!this.form.sourceReference.trim()) {
+      this.form.sourceReference = file.name;
+    }
   }
 
-  protected buildPayload(includeAuthorization: boolean): InitialBalanceImportRequest | null {
+  protected buildFilePath(action: 'preview' | 'commit', includeAuthorization: boolean): string | null {
     const year = this.form.year;
     const sourceReference = this.form.sourceReference.trim();
+    const file = this.selectedFile();
     if (year === null || !Number.isInteger(year) || year < 2000 || year > 2200) {
       this.formError.set('Indique una gestión válida entre 2000 y 2200.');
       return null;
@@ -135,9 +175,8 @@ export class InitialBalancesPage implements OnInit {
       this.formError.set('Indique la referencia de la fuente o planilla.');
       return null;
     }
-    const parsed = this.parseRows();
-    if (parsed.error) {
-      this.formError.set(parsed.error);
+    if (!file) {
+      this.formError.set('Seleccione un archivo Excel (.xlsx) o CSV (.csv).');
       return null;
     }
     const authorizationReference = this.form.authorizationReference.trim();
@@ -145,13 +184,18 @@ export class InitialBalancesPage implements OnInit {
       this.formError.set('Indique la referencia de autorización (mínimo 3 caracteres) para confirmar.');
       return null;
     }
-    return {
-      year,
-      sourceReference,
-      authorizationReference: authorizationReference || undefined,
-      notes: this.form.notes.trim() || null,
-      rows: parsed.rows,
-    };
+    const params = new URLSearchParams();
+    params.set('year', String(year));
+    params.set('sourceReference', sourceReference);
+    if (authorizationReference) {
+      params.set('authorizationReference', authorizationReference);
+    }
+    const notes = this.form.notes.trim();
+    if (notes) {
+      params.set('notes', notes);
+    }
+    params.set('filename', file.name);
+    return `/initial-balances/file/${action}?${params.toString()}`;
   }
 
   protected runPreview(): void {
@@ -159,12 +203,13 @@ export class InitialBalancesPage implements OnInit {
       return;
     }
     this.formError.set(null);
-    const payload = this.buildPayload(false);
-    if (!payload) {
+    const file = this.selectedFile();
+    const path = this.buildFilePath('preview', false);
+    if (!file || !path) {
       return;
     }
     this.previewing.set(true);
-    this.api.post<InitialBalancePreview>('/initial-balances/preview', payload).subscribe({
+    this.api.postBinary<InitialBalancePreview>(path, file, fileContentType(file)).subscribe({
       next: (preview) => {
         this.preview.set(preview);
         this.previewing.set(false);
@@ -184,12 +229,13 @@ export class InitialBalancesPage implements OnInit {
       return;
     }
     this.formError.set(null);
-    const payload = this.buildPayload(true);
-    if (!payload) {
+    const file = this.selectedFile();
+    const path = this.buildFilePath('commit', true);
+    if (!file || !path) {
       return;
     }
     this.committing.set(true);
-    this.api.post<InitialBalanceCommitResult>('/initial-balances/commit', payload).subscribe({
+    this.api.postBinary<InitialBalanceCommitResult>(path, file, fileContentType(file)).subscribe({
       next: (result) => {
         this.committing.set(false);
         this.dialogVisible.set(false);
@@ -209,13 +255,31 @@ export class InitialBalancesPage implements OnInit {
     });
   }
 
+  protected downloadTemplate(format: TemplateFormat): void {
+    if (this.downloadingTemplate()) {
+      return;
+    }
+    this.formError.set(null);
+    this.downloadingTemplate.set(format);
+    this.api.getBlob(`/initial-balances/template?format=${format}`).subscribe({
+      next: (blob) => {
+        this.downloadingTemplate.set(null);
+        triggerBlobDownload(blob, `plantilla-saldos-iniciales.${format}`);
+      },
+      error: (error: unknown) => {
+        this.downloadingTemplate.set(null);
+        this.formError.set(
+          apiErrorMessage(error, 'No se pudo descargar la plantilla de saldos iniciales.'),
+        );
+      },
+    });
+  }
+
   protected issueLabel(rowIndex: number | null): string {
-    return rowIndex === null ? 'General' : `Fila ${rowIndex + 1}`;
+    return rowIndex === null ? 'General' : `Fila de datos ${rowIndex + 1}`;
   }
 
   protected formatDateTime(value: string): string {
     return new Date(value).toLocaleString('es-BO');
   }
 }
-
-

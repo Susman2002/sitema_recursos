@@ -51,10 +51,11 @@ Reglas de validación:
 
 - `code`: solo mayúsculas, números, `_` o `-`, máximo 30; se normaliza a mayúsculas; único (`409 SCHEDULE_CODE_EXISTS`).
 - `segments`: 1 a 12 segmentos; `startTime`/`endTime` en `HH:MM`; `endTime > startTime`; no se permiten superposiciones (`400 SCHEDULE_SEGMENT_OVERLAP`). Se guardan ordenados por hora de inicio.
-- `CONTINUO`: exactamente un segmento `JORNADA` que suma 480 minutos (8 h; el refrigerio de 60 min está incluido en el intervalo). `breakMinutes`, `classMinutes`, `replacementMinutes` y `markToleranceMinutes` quedan `null`.
+- `CONTINUO`: exactamente un segmento `JORNADA` que suma 480 minutos (8 h; el refrigerio de 60 min está incluido en el intervalo). `breakMinutes`, `classMinutes` y `replacementMinutes` quedan `null`.
 - `DISCONTINUO`: al menos dos segmentos `JORNADA` que suman 480 minutos, con segmentos `DESCANSO` opcionales; el hueco entre jornadas consecutivas debe ser al menos `breakMinutes` (por defecto 120 min) (`400 SCHEDULE_BREAK_TOO_SHORT`).
 - `LACTANCIA`: solo segmentos `JORNADA` que suman 420 minutos (7 h efectivas).
-- `ESTUDIANTIL_DOCENCIA`: al menos un segmento `CLASES` y uno `JORNADA`; `classMinutes` (si se envía) debe coincidir con la suma de los segmentos `CLASES` (`400 SCHEDULE_CLASS_MINUTES_MISMATCH`); `replacementMinutes` por defecto 60; `markToleranceMinutes` por defecto 5. El medio día queda bloqueado (`halfDayEnabled = false`) hasta que RR. HH. defina el cálculo (pendiente #6).
+- `markToleranceMinutes` (tolerancia de marcado en minutos): aplica a **todos** los tipos de horario; entero entre 0 y 120; si se omite o es `null` toma 5. El valor lo define el administrador y no implica aplicación automática sobre marcaciones (regla exacta pendiente #7).
+- `ESTUDIANTIL_DOCENCIA`: al menos un segmento `CLASES` y uno `JORNADA`; `classMinutes` (si se envía) debe coincidir con la suma de los segmentos `CLASES` (`400 SCHEDULE_CLASS_MINUTES_MISMATCH`); `replacementMinutes` por defecto 60. El medio día queda bloqueado (`halfDayEnabled = false`) hasta que RR. HH. defina el cálculo (pendiente #6).
 - Errores de estructura/duración: `400 SCHEDULE_INVALID_STRUCTURE`, `400 SCHEDULE_INVALID_DURATION`.
 
 ### `PATCH /api/schedules/:id`

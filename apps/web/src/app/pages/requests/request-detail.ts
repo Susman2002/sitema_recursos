@@ -15,10 +15,8 @@ import { DialogModule } from 'primeng/dialog';
 import { TagModule } from 'primeng/tag';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
-import {
-  VacationRequestsApi,
-  triggerBlobDownload,
-} from '../../core/vacation-requests.api';
+import { triggerBlobDownload } from '../../core/download';
+import { VacationRequestsApi } from '../../core/vacation-requests.api';
 import {
   REQUEST_ATTACHMENT_MAX_BYTES,
   formatFileSize,

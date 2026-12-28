@@ -27,6 +27,7 @@ import {
   requiredString,
 } from '../../shared/validation.js';
 import { recordAudit } from '../audit/audit.service.js';
+import { parseInitialBalanceFile } from './initial-balance-files.js';
 import { assertYearOpen } from './vacation-balances.service.js';
 
 const AMOUNT_SCALE = 6;
@@ -39,7 +40,17 @@ interface ParsedRow {
   carriedScaled: bigint | null;
   evidenceReference: string;
   notes: string | null;
+  departmentCode: string | null;
+  departmentName: string | null;
   parseIssues: InitialBalanceIssue[];
+}
+
+export interface InitialBalanceFileMetadata {
+  year?: unknown;
+  sourceReference?: unknown;
+  authorizationReference?: unknown;
+  notes?: unknown;
+  fileName?: unknown;
 }
 
 interface ParsedPayload {
@@ -98,6 +109,8 @@ interface EmployeeLookupRow {
   institutional_id: string;
   employee_name: string;
   employment_status: string;
+  department_code: string;
+  department_name: string;
 }
 
 const IMPORT_SELECT = `
@@ -198,6 +211,8 @@ function parseRow(
       carriedScaled: null,
       evidenceReference: '',
       notes: null,
+      departmentCode: null,
+      departmentName: null,
       parseIssues: [],
     };
   }
@@ -289,6 +304,29 @@ function parseRow(
     );
   }
 
+  let departmentCode: string | null = null;
+  try {
+    const parsedCode = optionalString(raw.departmentCode, 'departmentCode', { max: 50 });
+    departmentCode = parsedCode ? parsedCode.toUpperCase() : null;
+  } catch (error) {
+    issue(
+      'departmentCode',
+      'INVALID_DEPARTMENT',
+      error instanceof AppError ? error.message : 'El código de unidad institucional no es válido',
+    );
+  }
+
+  let departmentName: string | null = null;
+  try {
+    departmentName = optionalString(raw.departmentName, 'departmentName', { max: 200 }) ?? null;
+  } catch (error) {
+    issue(
+      'departmentName',
+      'INVALID_DEPARTMENT',
+      error instanceof AppError ? error.message : 'El nombre de unidad institucional no es válido',
+    );
+  }
+
   return {
     rowIndex,
     institutionalId,
@@ -296,6 +334,8 @@ function parseRow(
     carriedScaled,
     evidenceReference,
     notes,
+    departmentCode,
+    departmentName,
     parseIssues: [],
   };
 }
@@ -371,6 +411,31 @@ function normalizePayload(rawBody: unknown): { year: number; payload: ParsedPayl
   return { year: payload.year, payload };
 }
 
+function comparableText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function buildFileImportBody(
+  metadata: InitialBalanceFileMetadata,
+  content: unknown,
+  contentType: string | undefined,
+): Record<string, unknown> {
+  const fileName = typeof metadata.fileName === 'string' ? metadata.fileName : undefined;
+  const parsed = parseInitialBalanceFile(content as Buffer, fileName, contentType);
+  return {
+    year: metadata.year,
+    sourceReference: metadata.sourceReference,
+    authorizationReference: metadata.authorizationReference,
+    notes: metadata.notes,
+    rows: parsed.rows,
+  };
+}
+
 export class InitialBalancesService {
   constructor(private readonly pool: Pool) {}
 
@@ -378,6 +443,23 @@ export class InitialBalancesService {
     const { payload } = normalizePayload(body);
     const validated = await this.validateWithDb(this.pool, payload);
     return validated.preview;
+  }
+
+  async previewFile(
+    metadata: InitialBalanceFileMetadata,
+    content: unknown,
+    contentType?: string,
+  ): Promise<InitialBalancePreview> {
+    return this.preview(buildFileImportBody(metadata, content, contentType));
+  }
+
+  async commitFile(
+    actorUserId: string,
+    metadata: InitialBalanceFileMetadata,
+    content: unknown,
+    contentType?: string,
+  ): Promise<InitialBalanceCommitResult> {
+    return this.commit(actorUserId, buildFileImportBody(metadata, content, contentType));
   }
 
   async commit(actorUserId: string, body: unknown): Promise<InitialBalanceCommitResult> {
@@ -707,11 +789,14 @@ export class InitialBalancesService {
     const employeeMap = new Map<string, EmployeeLookupRow>();
     if (ids.length > 0) {
       const employeeResult = await db.query<EmployeeLookupRow>(
-        `SELECT id, institutional_id,
-                first_name || ' ' || last_name AS employee_name,
-                employment_status
-         FROM employees
-         WHERE institutional_id = ANY($1::text[])`,
+        `SELECT e.id, e.institutional_id,
+                e.first_name || ' ' || e.last_name AS employee_name,
+                e.employment_status,
+                d.code AS department_code,
+                d.name AS department_name
+         FROM employees e
+         JOIN departments d ON d.id = e.department_id
+         WHERE e.institutional_id = ANY($1::text[])`,
         [ids],
       );
       for (const row of employeeResult.rows) {
@@ -782,6 +867,30 @@ export class InitialBalancesService {
             message: `El funcionario ${row.institutionalId} ya tiene saldo arrastrado por cierre de gestión en la gestión ${payload.year}`,
           });
         }
+        if (
+          row.departmentCode &&
+          row.departmentCode.toUpperCase() !== employee.department_code.trim().toUpperCase()
+        ) {
+          rowIssues.push({
+            rowIndex: row.rowIndex,
+            institutionalId: row.institutionalId,
+            field: 'departmentCode',
+            code: 'DEPARTMENT_MISMATCH',
+            message: `El código de unidad informado (${row.departmentCode}) no coincide con la unidad del funcionario (${employee.department_code}).`,
+          });
+        }
+        if (
+          row.departmentName &&
+          comparableText(row.departmentName) !== comparableText(employee.department_name)
+        ) {
+          rowIssues.push({
+            rowIndex: row.rowIndex,
+            institutionalId: row.institutionalId,
+            field: 'departmentName',
+            code: 'DEPARTMENT_MISMATCH',
+            message: `La unidad institucional informada (${row.departmentName}) no coincide con la unidad del funcionario (${employee.department_name}).`,
+          });
+        }
       }
       issues.push(...rowIssues);
       const valid = rowIssues.length === 0 && employee !== null;
@@ -807,6 +916,10 @@ export class InitialBalancesService {
         employeeId: employee?.id ?? null,
         employeeName: employee?.employee_name ?? null,
         employmentStatus: employee?.employment_status ?? null,
+        departmentCode: employee?.department_code ?? null,
+        departmentName: employee?.department_name ?? null,
+        reportedDepartmentCode: row.departmentCode,
+        reportedDepartmentName: row.departmentName,
         balanceDays:
           row.balanceScaled !== null ? formatScaled(row.balanceScaled, AMOUNT_SCALE) : null,
         carriedOverDays:

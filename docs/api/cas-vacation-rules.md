@@ -2,10 +2,10 @@
 
 **Bases:** `/api/employees/:id/cas-records` y `/api/vacation-rules`.
 **Autenticación:** Bearer obligatorio.
-**Autorización:** `vacation-rules.read` para consultas/evaluación/simulación y `vacation-rules.write` para altas de reglas (`ADMIN` y `RRHH`).
-**Contratos:** `CasRecord`, `CasTierStatus`, `VacationEntitlementVersion`, `EntitlementEvaluation`, `AccrualRulesOverview`, `AccrualSimulation`, `VacationAccrualVersion` en `packages/contracts/src/index.ts`.
+**Autorización:** `vacation-rules.read` para consultas/evaluación y `vacation-rules.write` para altas de reglas (`ADMIN` y `RRHH`).
+**Contratos:** `CasRecord`, `CasTierStatus`, `VacationEntitlementVersion`, `EntitlementEvaluation`, `AccrualRulesOverview`, `VacationAccrualVersion` en `packages/contracts/src/index.ts`.
 
-> **Regla crítica:** las reglas de esta sección están registradas como **`PENDING_RRHH`**. El motor de devengamiento automático está **desactivado** (`accrual_engine_enabled = false`) y ninguna operación persiste saldos por devengamiento. Los días anuales y tasas usan `NUMERIC/DECIMAL`; nunca `float/real`.
+> **Regla crítica:** las reglas de esta sección están registradas como **`PENDING_RRHH`**. El motor de devengamiento automático está **desactivado** (`accrual_engine_enabled = false`), no existe generador de movimientos `DEVENGAMIENTO` y ninguna operación persistirá saldos por devengamiento hasta que RR. HH. confirme fórmula, tope, calendario, precisión y redondeo. Los días anuales y tasas usan `NUMERIC/DECIMAL`; nunca `float/real`.
 
 ## 1. Historial CAS calculado automáticamente
 
@@ -42,24 +42,20 @@
   - Versiones `PENDING_RRHH` agregan advertencia en `warnings`.
   - Errores: `400 VALIDATION_ERROR`, `404 EMPLOYEE_NOT_FOUND`.
 
-## 3. Tasas diarias y simulador de devengamiento
+## 3. Tasas diarias de devengamiento (motor pendiente)
 
 | Método | Ruta | Permiso | Respuesta |
 | --- | --- | --- | --- |
 | `GET` | `/api/vacation-rules/accrual` | `vacation-rules.read` | `200 AccrualRulesOverview` |
 | `POST` | `/api/vacation-rules/accrual` | `vacation-rules.write` | `201 VacationAccrualVersion` |
-| `POST` | `/api/vacation-rules/accrual/simulate` | `vacation-rules.read` | `200 AccrualSimulation` |
 
 - La migración `0003` registra la versión base v1 (`PENDING_RRHH`, desde `2027-01-01`) con las tasas **propuestas**: 15 días → `0.0625`, 20 días → `0.0835`, 30 días → `0.1250`.
-- `GET /accrual` devuelve `engineEnabled: false`, motivo pendiente #2, nota de precisión y advertencias matemáticas.
+- `GET /accrual` devuelve `engineEnabled: false`, motivo pendiente #2, nota de precisión, advertencias matemáticas (`0.0835 × 240 = 20.04` y riesgo de `0.0625 × 261 L–V`) y las versiones registradas. No existe simulador de cálculo ni cálculo definitivo de devengamiento.
 - `POST /accrual` (`CreateAccrualVersionRequest`):
   - `effectiveFrom` no puede ser pasada (`400 RULE_EFFECTIVE_DATE_IN_PAST`) y es única (`409 ACCRUAL_VERSION_EXISTS`); `sourceReference` obligatoria.
   - `rates`: 1 a 10 pares `{ annualEntitlementDays (0.01–60, 2 decimales), dailyRate (0.0000000001–0.9999999999, hasta 10 decimales) }`; no se repite el derecho anual (`400 ACCRUAL_RATES_DUPLICATED`).
   - Se crea siempre en `PENDING_RRHH`; **no modifica la vigencia de versiones anteriores** y no activa el motor.
-- `POST /accrual/simulate` (`SimulateAccrualRequest`): `{ recognizedSeniorityDate, fromDate, toDate, versionId? }`. Rango máximo 731 días.
-  - Calcula días L–V por mes (incluye años bisiestos y meses de distinta longitud), feriados del rango y dos escenarios: `accruedWeekdaysOnly` (todos los L–V) y `accruedExcludingHolidays` (L–V sin feriados). No aplica redondeo definitivo ni persiste datos.
-  - Devuelve `simulationOnly: true`, `engineEnabled: false`, `months`, `appliedRates`, `holidaysUsed` y advertencias; incluye explícitamente `0.0835 × 240 = 20.04` y el riesgo de `0.0625 × 261 L–V`, además del pendiente #2 si hay feriados no oficiales.
-  - Sin versión vigente o `versionId` inexistente: `400 ACCRUAL_VERSION_NOT_FOUND`. Rango inválido: `400 INVALID_DATE_RANGE`.
+- Estado del motor: no existe generador automático ni endpoint que cree movimientos `DEVENGAMIENTO`; el saldo de `/api/vacation-balances` solo considera movimientos `DEVENGAMIENTO` ya registrados en el libro con fecha efectiva no futura (las fechas futuras quedan en `futureAccrualDays` y nunca están disponibles). La activación requiere definición formal de RR. HH. (#2) y una migración/implementación posterior.
 
 ## 4. Auditoría y errores
 

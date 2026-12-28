@@ -103,7 +103,7 @@ function emptyScheduleForm(scheduleType: ScheduleType = 'CONTINUO'): ScheduleFor
     breakMinutes: scheduleType === 'DISCONTINUO' ? 120 : null,
     classMinutes: scheduleType === 'ESTUDIANTIL_DOCENCIA' ? 120 : null,
     replacementMinutes: scheduleType === 'ESTUDIANTIL_DOCENCIA' ? 60 : null,
-    markToleranceMinutes: scheduleType === 'ESTUDIANTIL_DOCENCIA' ? 5 : null,
+    markToleranceMinutes: 5,
     active: true,
     segments: defaultSegments(scheduleType),
   };
@@ -218,7 +218,7 @@ export class SchedulesPage implements OnInit {
       breakMinutes: schedule.breakMinutes,
       classMinutes: schedule.classMinutes,
       replacementMinutes: schedule.replacementMinutes,
-      markToleranceMinutes: schedule.markToleranceMinutes,
+      markToleranceMinutes: schedule.markToleranceMinutes ?? 5,
       active: schedule.active,
       segments: schedule.segments.map((segment) => ({
         segmentType: segment.segmentType,
@@ -238,8 +238,8 @@ export class SchedulesPage implements OnInit {
     if (this.form.scheduleType === 'ESTUDIANTIL_DOCENCIA') {
       this.form.classMinutes = this.form.classMinutes ?? 120;
       this.form.replacementMinutes = this.form.replacementMinutes ?? 60;
-      this.form.markToleranceMinutes = this.form.markToleranceMinutes ?? 5;
     }
+    this.form.markToleranceMinutes = this.form.markToleranceMinutes ?? 5;
   }
 
   protected applyTemplateSegments(): void {
@@ -272,6 +272,11 @@ export class SchedulesPage implements OnInit {
       this.formError.set('Cada segmento debe indicar hora de inicio y fin.');
       return;
     }
+    const tolerance = this.form.markToleranceMinutes;
+    if (tolerance === null || !Number.isInteger(tolerance) || tolerance < 0 || tolerance > 120) {
+      this.formError.set('La tolerancia de marcado debe ser un número entero entre 0 y 120 minutos.');
+      return;
+    }
 
     const config: UpdateScheduleRequest = {
       name,
@@ -281,8 +286,7 @@ export class SchedulesPage implements OnInit {
       classMinutes: scheduleType === 'ESTUDIANTIL_DOCENCIA' ? this.form.classMinutes : null,
       replacementMinutes:
         scheduleType === 'ESTUDIANTIL_DOCENCIA' ? this.form.replacementMinutes : null,
-      markToleranceMinutes:
-        scheduleType === 'ESTUDIANTIL_DOCENCIA' ? this.form.markToleranceMinutes : null,
+      markToleranceMinutes: tolerance,
       active: this.form.active,
       segments: this.form.segments.map((segment) => ({
         segmentType: segment.segmentType,

@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
+import {
+  INITIAL_BALANCE_CSV_MIME_TYPE,
+  INITIAL_BALANCE_XLSX_MIME_TYPE,
+} from '@rrhh/contracts';
 import type {
   AccrualRulesOverview,
-  AccrualSimulation,
   AuthResponse,
   CalendarDay,
   CalendarRangeCheck,
@@ -29,6 +32,7 @@ import { hashPassword } from '../src/auth/password.js';
 import { config } from '../src/config/env.js';
 import { createPool } from '../src/database/pool.js';
 import { trimDecimalText } from '../src/shared/decimal.js';
+import { buildXlsx, readXlsx, readXlsxSheets } from '../src/shared/xlsx.js';
 
 const PASSWORD = 'Clave-Etapa3-2026!';
 const JWT_SECRET = 'secreto-etapa3-integracion-con-mas-de-32-caracteres-abcdef';
@@ -36,6 +40,8 @@ const JWT_SECRET = 'secreto-etapa3-integracion-con-mas-de-32-caracteres-abcdef';
 interface RequestOptions {
   token?: string;
   body?: unknown;
+  rawBody?: Uint8Array;
+  contentType?: string;
 }
 
 interface ApiResult<T> {
@@ -77,24 +83,6 @@ function isoWeekday(dateIso: string): number {
   const [year, month, day] = dateIso.split('-').map(Number);
   const jsDay = new Date(Date.UTC(year as number, (month as number) - 1, day as number)).getUTCDay();
   return jsDay === 0 ? 7 : jsDay;
-}
-
-function listDates(startDate: string, endDate: string): string[] {
-  const dates: string[] = [];
-  let current = startDate;
-  while (current <= endDate) {
-    dates.push(current);
-    current = addDaysIso(current, 1);
-  }
-  return dates;
-}
-
-function countWeekdays(startDate: string, endDate: string): number {
-  return listDates(startDate, endDate).filter((date) => isoWeekday(date) <= 5).length;
-}
-
-function isLeapYear(year: number): boolean {
-  return new Date(Date.UTC(year, 1, 29)).getUTCMonth() === 1;
 }
 
 const databaseUrl = config.databaseUrl;
@@ -188,19 +176,38 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
     if (options.token) {
       headers.Authorization = `Bearer ${options.token}`;
     }
-    if (options.body !== undefined) {
+    const hasRawBody = options.rawBody !== undefined;
+    if (hasRawBody) {
+      headers['Content-Type'] = options.contentType ?? 'application/octet-stream';
+    } else if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
     }
     const response = await fetch(`${baseUrl}${path}`, {
       method,
       headers,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      body: hasRawBody
+        ? (options.rawBody as RequestInit['body'])
+        : options.body !== undefined
+          ? JSON.stringify(options.body)
+          : undefined,
       signal: AbortSignal.timeout(15_000),
     });
     const text = await response.text();
     return {
       status: response.status,
       body: (text ? JSON.parse(text) : null) as T,
+    };
+  };
+
+  const requestBinary = async (path: string, token: string) => {
+    const response = await fetch(`${baseUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: Buffer.from(await response.arrayBuffer()),
     };
   };
 
@@ -384,6 +391,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
           name: 'Continuo de prueba',
           scheduleType: 'CONTINUO',
           description: 'Jornada continua con refrigerio incluido',
+          markToleranceMinutes: 10,
           segments: [
             { segmentType: 'JORNADA', label: 'Jornada completa', startTime: '08:00', endTime: '16:00' },
           ],
@@ -395,8 +403,22 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(cont.body.halfDayMinutes, 240);
       assert.equal(cont.body.halfDayEnabled, true);
       assert.equal(cont.body.halfDayReason, null);
+      assert.equal(cont.body.markToleranceMinutes, 10);
       assert.equal(cont.body.segments.length, 1);
       assert.equal(cont.body.segments[0]?.durationMinutes, 480);
+
+      const invalidTolerance = await request<ErrorBody>('POST', '/api/schedules', {
+        token: rrhhToken,
+        body: {
+          code: `T3TOL-${suffix}`,
+          name: 'Tolerancia fuera de rango',
+          scheduleType: 'CONTINUO',
+          markToleranceMinutes: 121,
+          segments: [{ segmentType: 'JORNADA', startTime: '08:00', endTime: '16:00' }],
+        },
+      });
+      assert.equal(invalidTolerance.status, 400);
+      assert.equal(invalidTolerance.body.error.code, 'VALIDATION_ERROR');
 
       const invalidDuration = await request<ErrorBody>('POST', '/api/schedules', {
         token: rrhhToken,
@@ -428,6 +450,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(disc.body.breakMinutes, 120);
       assert.equal(disc.body.workMinutes, 480);
       assert.equal(disc.body.halfDayMinutes, 240);
+      assert.equal(disc.body.markToleranceMinutes, 5);
 
       const shortBreak = await request<ErrorBody>('POST', '/api/schedules', {
         token: rrhhToken,
@@ -478,6 +501,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(lactancia.body.workMinutes, 420);
       assert.equal(lactancia.body.halfDayMinutes, 210);
       assert.equal(lactancia.body.halfDayEnabled, true);
+      assert.equal(lactancia.body.markToleranceMinutes, 5);
 
       const docencia = await request<WorkSchedule>('POST', '/api/schedules', {
         token: rrhhToken,
@@ -1132,175 +1156,6 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       });
       assert.equal(pastAccrual.status, 400);
       assert.equal(pastAccrual.body.error.code, 'RULE_EFFECTIVE_DATE_IN_PAST');
-
-      // Simulador: año bisiesto, meses de distinta duración y feriado hábil.
-      const existingYearsResponse = await request<WorkCalendarYear[]>(
-        'GET',
-        '/api/calendar/years',
-        { token: rrhhToken },
-      );
-      assert.equal(existingYearsResponse.status, 200);
-      const existingYears = new Set(existingYearsResponse.body.map((year) => year.year));
-      let simYear = 2028;
-      while (simYear <= 2196 && (existingYears.has(simYear) || !isLeapYear(simYear))) {
-        simYear += 4;
-      }
-      assert.ok(simYear <= 2196, 'debe existir un año bisiesto libre para la simulación');
-
-      const simCalendar = await request<WorkCalendarYear>('POST', '/api/calendar/years', {
-        token: rrhhToken,
-        body: { year: simYear, name: `Gestión bisiesta ${simYear} (prueba)` },
-      });
-      assert.equal(simCalendar.status, 201);
-      createdCalendarYearIds.push(simCalendar.body.id);
-      const simHolidayDate = nthWeekdayOfMonth(simYear, 2, 3, 2);
-      const simHoliday = await request<Holiday>('POST', '/api/calendar/holidays', {
-        token: rrhhToken,
-        body: {
-          year: simYear,
-          date: simHolidayDate,
-          name: 'Feriado de simulación (prueba)',
-          isOfficial: true,
-        },
-      });
-      assert.equal(simHoliday.status, 201);
-
-      const simFrom = `${simYear}-02-01`;
-      const simTo = `${simYear}-03-31`;
-      const recognitionFor20Days = `${simYear - 2}-01-01`;
-      const simulation = await request<AccrualSimulation>(
-        'POST',
-        '/api/vacation-rules/accrual/simulate',
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: recognitionFor20Days,
-            fromDate: simFrom,
-            toDate: simTo,
-          },
-        },
-      );
-      assert.equal(simulation.status, 200);
-      assert.equal(simulation.body.simulationOnly, true);
-      assert.equal(simulation.body.engineEnabled, false);
-      assert.equal(simulation.body.versionMode, 'LATEST_EFFECTIVE');
-      assert.equal(simulation.body.totalCalendarDays, 60);
-      assert.equal(simulation.body.totalWeekdays, 44);
-      assert.equal(simulation.body.totalHolidayWeekdays, 1);
-      assert.equal(simulation.body.totalBusinessDays, 43);
-      assert.equal(simulation.body.accruedWeekdaysOnly, '3.674');
-      assert.equal(simulation.body.accruedExcludingHolidays, '3.5905');
-      assert.equal(countWeekdays(simFrom, simTo), 44);
-      assert.equal(simulation.body.months.length, 2);
-      const february = must(
-        simulation.body.months.find((month) => month.month === `${simYear}-02`),
-        'debe existir febrero en el desglose',
-      );
-      const march = must(
-        simulation.body.months.find((month) => month.month === `${simYear}-03`),
-        'debe existir marzo en el desglose',
-      );
-      assert.deepEqual(february, {
-        month: `${simYear}-02`,
-        calendarDays: 29,
-        weekdays: 21,
-        holidayWeekdays: 1,
-        businessDays: 20,
-        accruedWeekdaysOnly: '1.7535',
-        accruedExcludingHolidays: '1.67',
-      });
-      assert.deepEqual(march, {
-        month: `${simYear}-03`,
-        calendarDays: 31,
-        weekdays: 23,
-        holidayWeekdays: 0,
-        businessDays: 23,
-        accruedWeekdaysOnly: '1.9205',
-        accruedExcludingHolidays: '1.9205',
-      });
-      assert.ok(
-        simulation.body.appliedRates.some(
-          (rate) =>
-            rate.annualEntitlementDays === '20' &&
-            rate.dailyRate === '0.0835' &&
-            rate.versionNumber === 1,
-        ),
-      );
-      assert.ok(
-        simulation.body.holidaysUsed.some(
-          (holiday) => holiday.date === simHolidayDate && holiday.isOfficial === true,
-        ),
-      );
-      assert.ok(
-        simulation.body.warnings.some((warning) => warning.includes('0.0835 × 240 = 20.04')),
-      );
-      assert.ok(simulation.body.warnings.some((warning) => warning.includes('desactivado')));
-
-      const fixedSimulation = await request<AccrualSimulation>(
-        'POST',
-        '/api/vacation-rules/accrual/simulate',
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: recognitionFor20Days,
-            fromDate: simFrom,
-            toDate: simTo,
-            versionId: baseAccrual.id,
-          },
-        },
-      );
-      assert.equal(fixedSimulation.status, 200);
-      assert.equal(fixedSimulation.body.versionMode, 'FIXED_VERSION');
-      assert.equal(fixedSimulation.body.accruedWeekdaysOnly, '3.674');
-
-      const invalidSimulationVersion = await request<ErrorBody>(
-        'POST',
-        '/api/vacation-rules/accrual/simulate',
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: recognitionFor20Days,
-            fromDate: simFrom,
-            toDate: simTo,
-            versionId: randomUUID(),
-          },
-        },
-      );
-      assert.equal(invalidSimulationVersion.status, 400);
-      assert.equal(invalidSimulationVersion.body.error.code, 'ACCRUAL_VERSION_NOT_FOUND');
-
-      const reversedSimulation = await request<ErrorBody>(
-        'POST',
-        '/api/vacation-rules/accrual/simulate',
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: recognitionFor20Days,
-            fromDate: simTo,
-            toDate: simFrom,
-          },
-        },
-      );
-      assert.equal(reversedSimulation.status, 400);
-
-      const underOneSimulation = await request<AccrualSimulation>(
-        'POST',
-        '/api/vacation-rules/accrual/simulate',
-        {
-          token: rrhhToken,
-          body: {
-            recognizedSeniorityDate: `${simYear}-01-01`,
-            fromDate: simFrom,
-            toDate: simTo,
-          },
-        },
-      );
-      assert.equal(underOneSimulation.status, 200);
-      assert.equal(underOneSimulation.body.accruedWeekdaysOnly, '0');
-      assert.equal(underOneSimulation.body.accruedExcludingHolidays, '0');
-      assert.ok(
-        underOneSimulation.body.warnings.some((warning) => warning.includes('no devengaron')),
-      );
     });
 
     await t.test('calendario laboral, feriados, política pendiente y validaciones de rango', async () => {
@@ -2015,6 +1870,380 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       );
       assert.equal(overviewAfterDuplicate.body.imports.length, 1);
       assert.equal(overviewAfterDuplicate.body.balances.length, 2);
+    });
+
+    await t.test('saldos iniciales: plantilla y carga por archivo Excel/CSV con unidad', async () => {
+      const templateXlsx = await requestBinary(
+        '/api/initial-balances/template?format=xlsx',
+        rrhhToken,
+      );
+      assert.equal(templateXlsx.status, 200);
+      assert.equal(templateXlsx.headers.get('content-type'), INITIAL_BALANCE_XLSX_MIME_TYPE);
+      assert.match(
+        templateXlsx.headers.get('content-disposition') ?? '',
+        /attachment; filename="plantilla-saldos-iniciales\.xlsx"/,
+      );
+      assert.equal(templateXlsx.body.subarray(0, 2).toString(), 'PK');
+      assert.deepEqual(readXlsx(templateXlsx.body)[0], [
+        'institutionalId',
+        'balanceDays',
+        'carriedOverDays',
+        'evidenceReference',
+        'notes',
+        'departmentCode',
+        'departmentName',
+      ]);
+      const templateSheets = readXlsxSheets(templateXlsx.body);
+      assert.deepEqual(
+        templateSheets.map((sheet) => sheet.name),
+        ['Saldos', 'Dos horas administrativas'],
+      );
+      assert.deepEqual(templateSheets[1]?.rows[0], ['Concepto', 'Detalle']);
+      assert.ok(
+        templateSheets[1]?.rows.some((row) => row.join(' ').includes('no acumulables')),
+      );
+
+      const templateCsv = await requestBinary(
+        '/api/initial-balances/template?format=csv',
+        rrhhToken,
+      );
+      assert.equal(templateCsv.status, 200);
+      assert.ok((templateCsv.headers.get('content-type') ?? '').startsWith(INITIAL_BALANCE_CSV_MIME_TYPE));
+      assert.match(
+        templateCsv.headers.get('content-disposition') ?? '',
+        /attachment; filename="plantilla-saldos-iniciales\.csv"/,
+      );
+      assert.equal(templateCsv.body[0], 0xef);
+      const templateCsvText = templateCsv.body.toString('utf8');
+      assert.match(templateCsvText, /Dos horas administrativas: 120 minutos \(2 horas\) al mes no acumulables/);
+      assert.match(templateCsvText, /institutionalId,balanceDays,carriedOverDays/);
+
+      const badTemplateFormat = await request<ErrorBody>(
+        'GET',
+        '/api/initial-balances/template?format=pdf',
+        { token: rrhhToken },
+      );
+      assert.equal(badTemplateFormat.status, 400);
+      assert.equal(badTemplateFormat.body.error.code, 'VALIDATION_ERROR');
+      const forbiddenTemplate = await request<ErrorBody>(
+        'GET',
+        '/api/initial-balances/template?format=xlsx',
+        { token: funcToken },
+      );
+      assert.equal(forbiddenTemplate.status, 403);
+
+      const departmentRow = await activePool.query<{ code: string; name: string }>(
+        `SELECT code, name FROM departments WHERE id = $1`,
+        [departmentId],
+      );
+      const department = must(departmentRow.rows[0], 'unidad de prueba');
+
+      const findFreeYear = async (start: number): Promise<number> => {
+        for (let year = start; year <= 2200; year += 1) {
+          const existing = await request<InitialBalanceOverview>(
+            'GET',
+            `/api/initial-balances?year=${year}`,
+            { token: rrhhToken },
+          );
+          assert.equal(existing.status, 200);
+          if (existing.body.imports.length === 0) {
+            return year;
+          }
+        }
+        throw new Error('No hay gestión libre para la prueba de saldos iniciales');
+      };
+
+      const csvFor = (rows: string[][]): Buffer => {
+        const header = [
+          'institutionalId',
+          'balanceDays',
+          'carriedOverDays',
+          'evidenceReference',
+          'notes',
+          'departmentCode',
+          'departmentName',
+        ];
+        const allRows = [header, ...rows];
+        const text = allRows
+          .map((row) =>
+            row
+              .map((cell) =>
+                /[",;\r\n]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell,
+              )
+              .join(','),
+          )
+          .join('\r\n');
+        return Buffer.from(`\uFEFF${text}\r\n`, 'utf8');
+      };
+
+      const csvYear = await findFreeYear(2180);
+      const metadata = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-${suffix}`,
+        filename: 'saldos.csv',
+      });
+      const mismatchCsv = csvFor([
+        [
+          emp1InstitutionalId,
+          '15',
+          '5',
+          `ACTA-FILE-${suffix}-1`,
+          'Correcta',
+          department.code,
+          department.name,
+        ],
+        [emp2InstitutionalId, '20', '0', `ACTA-FILE-${suffix}-2`, '', 'OTRA-UNIDAD', 'Otra unidad'],
+      ]);
+      const mismatchPreview = await request<InitialBalancePreview>(
+        'POST',
+        `/api/initial-balances/file/preview?${metadata.toString()}`,
+        { token: rrhhToken, rawBody: mismatchCsv, contentType: INITIAL_BALANCE_CSV_MIME_TYPE },
+      );
+      assert.equal(mismatchPreview.status, 200);
+      assert.equal(mismatchPreview.body.valid, false);
+      assert.equal(mismatchPreview.body.validRowCount, 1);
+      const mismatchIssues = mismatchPreview.body.errors.filter((issue) => issue.rowIndex === 1);
+      assert.equal(mismatchIssues.length, 2);
+      assert.ok(mismatchIssues.every((issue) => issue.code === 'DEPARTMENT_MISMATCH'));
+      assert.equal(mismatchPreview.body.rows[0]?.departmentCode, department.code);
+      assert.equal(mismatchPreview.body.rows[0]?.reportedDepartmentName, department.name);
+
+      const validCsv = csvFor([
+        [
+          emp1InstitutionalId,
+          '15',
+          '5',
+          `ACTA-FILE-${suffix}-1`,
+          'Nota con, coma',
+          department.code,
+          department.name,
+        ],
+        [emp2InstitutionalId, '20', '0', `ACTA-FILE-${suffix}-2`, '', '', ''],
+      ]);
+      const previewQuery = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-${suffix}`,
+        notes: 'Carga por CSV',
+        filename: 'saldos.csv',
+      });
+      const filePreview = await request<InitialBalancePreview>(
+        'POST',
+        `/api/initial-balances/file/preview?${previewQuery.toString()}`,
+        { token: rrhhToken, rawBody: validCsv, contentType: INITIAL_BALANCE_CSV_MIME_TYPE },
+      );
+      assert.equal(filePreview.status, 200);
+      assert.equal(filePreview.body.valid, true);
+      assert.equal(filePreview.body.rowCount, 2);
+      assert.equal(filePreview.body.validRowCount, 2);
+      assert.deepEqual(filePreview.body.errors, []);
+      assert.equal(filePreview.body.rows[0]?.notes, 'Nota con, coma');
+      assert.equal(filePreview.body.rows[1]?.reportedDepartmentCode, null);
+      assert.equal(filePreview.body.rows[1]?.reportedDepartmentName, null);
+
+      const beforeCommit = await request<InitialBalanceOverview>(
+        'GET',
+        `/api/initial-balances?year=${csvYear}`,
+        { token: rrhhToken },
+      );
+      assert.equal(beforeCommit.body.imports.length, 0);
+      assert.equal(beforeCommit.body.balances.length, 0);
+
+      const unsupportedMedia = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${previewQuery.toString()}`,
+        { token: rrhhToken, rawBody: validCsv, contentType: 'text/plain' },
+      );
+      assert.equal(unsupportedMedia.status, 415);
+      assert.equal(unsupportedMedia.body.error.code, 'UNSUPPORTED_MEDIA_TYPE');
+
+      const forbiddenFile = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${previewQuery.toString()}`,
+        { token: funcToken, rawBody: validCsv, contentType: INITIAL_BALANCE_CSV_MIME_TYPE },
+      );
+      assert.equal(forbiddenFile.status, 403);
+      assert.equal(forbiddenFile.body.error.code, 'FORBIDDEN');
+
+      const legacyXlsQuery = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-XLS-${suffix}`,
+        filename: 'saldos.xls',
+      });
+      const legacyXls = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${legacyXlsQuery.toString()}`,
+        {
+          token: rrhhToken,
+          rawBody: Buffer.from('contenido xls', 'utf8'),
+          contentType: 'application/vnd.ms-excel',
+        },
+      );
+      assert.equal(legacyXls.status, 400);
+      assert.equal(legacyXls.body.error.code, 'UNSUPPORTED_FILE_TYPE');
+
+      const missingColumnsQuery = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-COLUMNAS-${suffix}`,
+        filename: 'saldos.csv',
+      });
+      const missingColumns = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${missingColumnsQuery.toString()}`,
+        {
+          token: rrhhToken,
+          rawBody: Buffer.from('codigo,otra\nX,1\n', 'utf8'),
+          contentType: INITIAL_BALANCE_CSV_MIME_TYPE,
+        },
+      );
+      assert.equal(missingColumns.status, 400);
+      assert.equal(missingColumns.body.error.code, 'MISSING_COLUMNS');
+
+      const invalidXlsxQuery = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-XLSX-INVALIDA-${suffix}`,
+        filename: 'saldos.xlsx',
+      });
+      const invalidXlsx = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${invalidXlsxQuery.toString()}`,
+        {
+          token: rrhhToken,
+          rawBody: Buffer.from('no es un xlsx', 'utf8'),
+          contentType: INITIAL_BALANCE_XLSX_MIME_TYPE,
+        },
+      );
+      assert.equal(invalidXlsx.status, 400);
+      assert.equal(invalidXlsx.body.error.code, 'INVALID_FILE_CONTENT');
+
+      const emptyFile = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${previewQuery.toString()}`,
+        {
+          token: rrhhToken,
+          rawBody: Buffer.alloc(0),
+          contentType: INITIAL_BALANCE_CSV_MIME_TYPE,
+        },
+      );
+      assert.equal(emptyFile.status, 400);
+      assert.equal(emptyFile.body.error.code, 'EMPTY_FILE');
+
+      const oversizedFile = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/preview?${previewQuery.toString()}`,
+        {
+          token: rrhhToken,
+          rawBody: Buffer.alloc(5 * 1024 * 1024 + 1024, 0x61),
+          contentType: INITIAL_BALANCE_CSV_MIME_TYPE,
+        },
+      );
+      assert.equal(oversizedFile.status, 413);
+      assert.equal(oversizedFile.body.error.code, 'PAYLOAD_TOO_LARGE');
+
+      const commitQuery = new URLSearchParams({
+        year: String(csvYear),
+        sourceReference: `PLANILLA-${suffix}`,
+        authorizationReference: `AUT-PLANILLA-${suffix}`,
+        notes: 'Carga por CSV',
+        filename: 'saldos.csv',
+      });
+      const committedCsv = await request<InitialBalanceCommitResult>(
+        'POST',
+        `/api/initial-balances/file/commit?${commitQuery.toString()}`,
+        { token: rrhhToken, rawBody: validCsv, contentType: INITIAL_BALANCE_CSV_MIME_TYPE },
+      );
+      assert.equal(committedCsv.status, 201);
+      createdImportIds.push(committedCsv.body.id);
+      assert.equal(committedCsv.body.year, csvYear);
+      assert.equal(committedCsv.body.sourceReference, `PLANILLA-${suffix}`);
+      assert.equal(committedCsv.body.authorizationReference, `AUT-PLANILLA-${suffix}`);
+      assert.equal(committedCsv.body.rowCount, 2);
+      assert.equal(committedCsv.body.totalBalanceDays, '35');
+      assert.equal(committedCsv.body.totalCarriedOverDays, '5');
+      assert.equal(committedCsv.body.rows.length, 2);
+      assert.equal(
+        committedCsv.body.rows.find((row) => row.employeeId === emp1Id)?.notes,
+        'Nota con, coma',
+      );
+      const afterCsvCommit = await request<InitialBalanceOverview>(
+        'GET',
+        `/api/initial-balances?year=${csvYear}`,
+        { token: rrhhToken },
+      );
+      assert.equal(afterCsvCommit.body.imports.length, 1);
+      assert.equal(afterCsvCommit.body.balances.length, 2);
+
+      const duplicateCsv = await request<ErrorBody>(
+        'POST',
+        `/api/initial-balances/file/commit?${commitQuery.toString()}`,
+        { token: rrhhToken, rawBody: validCsv, contentType: INITIAL_BALANCE_CSV_MIME_TYPE },
+      );
+      assert.equal(duplicateCsv.status, 422);
+      assert.equal(duplicateCsv.body.error.code, 'INITIAL_BALANCE_INVALID');
+
+      const xlsxYear = await findFreeYear(csvYear + 1);
+      const xlsxBuffer = buildXlsx([
+        [
+          'institutionalId',
+          'balanceDays',
+          'carriedOverDays',
+          'evidenceReference',
+          'notes',
+          'departmentCode',
+          'departmentName',
+        ],
+        [
+          emp1InstitutionalId,
+          '10',
+          '2',
+          `ACTA-XLSX-${suffix}-1`,
+          'Nota XLSX',
+          department.code,
+          department.name,
+        ],
+        [emp2InstitutionalId, '5', '0', `ACTA-XLSX-${suffix}-2`, '', '', ''],
+      ]);
+      const xlsxPreviewQuery = new URLSearchParams({
+        year: String(xlsxYear),
+        sourceReference: `PLANILLA-XLSX-${suffix}`,
+        filename: 'saldos.xlsx',
+      });
+      const xlsxPreview = await request<InitialBalancePreview>(
+        'POST',
+        `/api/initial-balances/file/preview?${xlsxPreviewQuery.toString()}`,
+        { token: rrhhToken, rawBody: xlsxBuffer, contentType: INITIAL_BALANCE_XLSX_MIME_TYPE },
+      );
+      assert.equal(xlsxPreview.status, 200);
+      assert.equal(xlsxPreview.body.valid, true);
+      assert.equal(xlsxPreview.body.validRowCount, 2);
+      assert.equal(xlsxPreview.body.totalBalanceDays, '15');
+      assert.equal(xlsxPreview.body.totalCarriedOverDays, '2');
+      assert.equal(xlsxPreview.body.rows[0]?.notes, 'Nota XLSX');
+      assert.equal(xlsxPreview.body.rows[0]?.departmentCode, department.code);
+
+      const xlsxCommitQuery = new URLSearchParams({
+        year: String(xlsxYear),
+        sourceReference: `PLANILLA-XLSX-${suffix}`,
+        authorizationReference: `AUT-XLSX-${suffix}`,
+        filename: 'saldos.xlsx',
+      });
+      const committedXlsx = await request<InitialBalanceCommitResult>(
+        'POST',
+        `/api/initial-balances/file/commit?${xlsxCommitQuery.toString()}`,
+        { token: rrhhToken, rawBody: xlsxBuffer, contentType: INITIAL_BALANCE_XLSX_MIME_TYPE },
+      );
+      assert.equal(committedXlsx.status, 201);
+      createdImportIds.push(committedXlsx.body.id);
+      assert.equal(committedXlsx.body.year, xlsxYear);
+      assert.equal(committedXlsx.body.rowCount, 2);
+      assert.equal(committedXlsx.body.totalBalanceDays, '15');
+      assert.equal(committedXlsx.body.totalCarriedOverDays, '2');
+      const reconciliation = await request<InitialBalanceReconciliation>(
+        'GET',
+        `/api/initial-balances/reconciliation?year=${xlsxYear}`,
+        { token: rrhhToken },
+      );
+      assert.equal(reconciliation.status, 200);
+      assert.equal(reconciliation.body.reconciled, true);
     });
 
     await t.test('auditoría de acciones de Etapa 3 sin datos sensibles', async () => {

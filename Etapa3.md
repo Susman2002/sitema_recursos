@@ -16,7 +16,7 @@ actualizadas en desarrollo.
 | --- | --- | --- |
 | 3.1 Horarios | CRUD de tipos de horario y segmentos, asignaciones individuales con vigencia e historial, medio día desde parámetros (docencia bloqueada) | Hecho |
 | 3.2 Escalas y CAS | Tramos de antigüedad/derecho anual versionados con vigencia e historial; registro CAS con evidencia e historial laboral | Hecho |
-| 3.3 Tasas y devengamiento | Tasas diarias versionadas con vigencia futura (`PENDING_RRHH`), motor desactivado y simulador decimal con días L–V, feriados y bisiestos | Hecho (sin activar el motor) |
+| 3.3 Tasas y devengamiento | Tasas diarias versionadas con vigencia futura (`PENDING_RRHH`) y motor desactivado; simulador retirado el 28/12/2026 | Hecho (sin activar el motor ni generar saldos) |
 | 3.4 Calendario | CRUD de gestión/año y feriados, importación auditada, consulta por día/rango, bloqueos y parámetro `EXCLUIR`/`BLOQUEAR` sin valor por defecto | Hecho |
 | 3.5 Saldos iniciales | Previsualización con errores por fila, commit atómico, libro inicial trazable, conciliación y reporte | Hecho (formato técnico provisional) |
 
@@ -59,8 +59,9 @@ actualizadas en desarrollo.
     `breakMinutes` (120 por defecto).
   - `LACTANCIA`: solo `JORNADA`, suma 420 min (7 h).
   - `ESTUDIANTIL_DOCENCIA`: al menos un `CLASES` y un `JORNADA`; `classMinutes` coincide con los
-    segmentos de clase; `replacementMinutes` (60 por defecto) y `markToleranceMinutes` (5 por
-    defecto) editables.
+    segmentos de clase; `replacementMinutes` (60 por defecto).
+  - `markToleranceMinutes` (tolerancia en minutos, entero 0–120, 5 si se omite) aplica a todos los
+    tipos de horario y es editable por el administrador (revisión 28/12/2026).
   - Medio día calculado como `workMinutes / 2` para continuo, discontinuo y lactancia; en docencia
     `halfDayMinutes = null`, `halfDayEnabled = false` y motivo de pendiente #6.
   - No se puede cambiar estructura ni eliminar un horario con asignaciones (`409 SCHEDULE_IN_USE`).
@@ -71,19 +72,18 @@ actualizadas en desarrollo.
 
 ### 2.3 CAS y escalas/tasas versionadas (Fases 3.2 y 3.3)
 
-- `cas.service.ts` + endpoints `/api/employees/:id/cas-records`: alta con evidencia obligatoria,
-  actualización de `employees.recognized_seniority_date` y nuevo `employment_records` en la misma
-  transacción; auditoría `cas.create`.
+- `cas.service.ts` + endpoints `/api/employees/:id/cas-records`: el historial se calcula
+  automáticamente desde `employees.recognized_seniority_date` y los tramos vigentes; el alta manual
+  responde `405 CAS_MANUAL_DISABLED` (revisión 27/12/2026). `cas_records` queda como legado.
 - `vacation-rules.service.ts` y `vacation-rules.routes.ts`:
   - `GET/POST /api/vacation-rules/entitlements` y `POST /entitlements/evaluate`: versiones con
     vigencia no pasada, unicidad de fecha, tramos sin superposición, estado `PENDING_RRHH`;
     evaluación por `employeeId` o fecha reconocida; fronteras exactas de 1, 2 y 5 años; menos de
     1 año sin derecho (pendiente #11).
-  - `GET/POST /api/vacation-rules/accrual` y `POST /accrual/simulate`: versiones de tasas
-    `PENDING_RRHH`; simulación con rango máximo de 731 días, meses reales, años bisiestos,
-    feriados, dos escenarios (`accruedWeekdaysOnly` y `accruedExcludingHolidays`), `simulationOnly:
-    true`, `engineEnabled: false` y advertencias matemáticas (`0.0835 × 240 = 20.04`; riesgo
-    `0.0625 × 261`). No persiste saldos.
+  - `GET/POST /api/vacation-rules/accrual`: versiones de tasas `PENDING_RRHH`; `GET` informa
+    `engineEnabled: false`, motivo pendiente #2 y advertencias matemáticas (`0.0835 × 240 = 20.04`;
+    riesgo `0.0625 × 261`). El simulador fue retirado el 28/12/2026; no existe cálculo ni
+    generación de saldos por devengamiento.
 - Aritmética decimal nativa: `apps/api/src/shared/decimal.ts` (enteros escalados con `BigInt`,
   parseo/formateo y límites, sin `float` para cálculos) y `apps/api/src/shared/dates.ts`
   (validación de fechas ISO, días de semana, feriados/bisiestos y enumeración de rangos).
@@ -113,21 +113,29 @@ actualizadas en desarrollo.
     `SALDO_INICIAL`/`ARRASTRE_INICIAL` en `vacation_ledger`, y audita `initial_balance.commit`.
   - `GET /reconciliation`: compara planilla vs libro y devuelve diferencias, conteos y advertencias
     del formato provisional (`TECHNICAL_PROVISIONAL_V1`, pendiente #10).
+  - Carga masiva (revisión 28/12/2026): `GET /template?format=xlsx|csv` descarga la plantilla y
+    `POST /file/preview` / `POST /file/commit` reciben el archivo binario (máximo 5 MB, 2000
+    filas), validan columnas obligatorias/alias, soportan CSV con coma decimal y XLSX nativo, y
+    validan opcionalmente `departmentCode`/`departmentName` contra la unidad actual del funcionario
+    (`DEPARTMENT_MISMATCH`). La plantilla XLSX agrega la hoja informativa `Dos horas
+    administrativas` (120 min/2 h al mes, no acumulables; no se importa) y el CSV una línea `#`
+    equivalente que el parser ignora. Se reutilizan el preview y el commit atómico existentes.
 - La semilla no precarga saldos iniciales.
 
 ### 2.6 Frontend Angular y contratos
 
 - `packages/contracts/src/index.ts`: permisos nuevos y todos los contratos de Etapa 3 (horarios,
-  asignaciones, CAS, escalas, tasas, simulación, calendario, feriados, saldos iniciales).
+  asignaciones, CAS, escalas, tasas, calendario, feriados, saldos iniciales y carga de archivos).
 - `api-client.ts`: método `delete<T>`.
 - Rutas lazy con `permissionGuard`: `/horarios`, `/parametros`, `/calendario`,
   `/saldos-iniciales`. Navegación del `Shell` filtrada por permisos.
 - Pantallas nuevas:
   - `/horarios`: catálogo de horarios, creación/edición (estructura/estado) y asignaciones a
     funcionarios.
-  - `/parametros`: escalas, evaluación, tasas, simulación y avisos de pendientes.
+  - `/parametros`: escalas, evaluación, tasas y avisos de pendientes (sin simulador).
   - `/calendario`: gestiones, feriados, importación, consulta de día/rango y política.
-  - `/saldos-iniciales`: listado, carga/preview, commit y conciliación.
+  - `/saldos-iniciales`: listado, descarga de plantilla XLSX/CSV, carga por archivo con
+    preview/commit, detalle de unidad informada vs. actual, errores por fila y conciliación.
 - Ficha de funcionario ampliada con historial CAS y horarios asignados, con acciones condicionadas
   por `schedules.write` / `vacation-rules.write` y lecturas por permisos.
 - Pruebas web nuevas en `apps/web/src/app/pages/etapa3-pages.spec.ts` y actualización de
@@ -212,14 +220,15 @@ actualizadas en desarrollo.
 | Pruebas web | `npm run test -w web -- --watch=false` | **7 archivos, 21/21** pruebas aprobadas |
 | Build raíz | `npm run build` | OK: contracts, API y web; bundle inicial 450.84 kB con chunks lazy por pantalla |
 
+**Revisión 28/12/2026:** `npm run typecheck` y `npm run lint` sin errores; `npm run build` OK (contracts, API y web); `npm run test -w api` **76/76** pruebas aprobadas; `npm run test -w web -- --watch=false` **10 archivos, 38/38** pruebas aprobadas.
+
 Las pruebas de integración de Etapa 3 cubren, sobre PostgreSQL local:
 - permisos negativos (funcionario/aprobador sin escritura; RRHH sin usuarios/auditoría) y catálogo
   base;
 - horarios, validaciones de estructura/duración, cambios bloqueados con asignaciones, asignaciones
   y cierre de vigencia;
-- CAS con evidencia y efecto en antigüedad/historial; duplicados; evaluaciones en fronteras 1, 2 y
-  5 años; versión nueva con vigencia futura sin alterar evaluación pasada; simulación con feriados
-  y advertencias;
+- CAS automático y evaluaciones en fronteras 1, 2 y 5 años; versión nueva con vigencia futura sin
+  alterar evaluación pasada; tasas versionadas y advertencias del motor desactivado;
 - calendario, importación/reemplazo de feriados, consulta por día, `range-check` en `PERMISO` y en
   `VACACION` con política `NULL` (bloquea), `EXCLUIR` y `BLOQUEAR`, restauración de la política
   inicial;
@@ -237,16 +246,17 @@ Las pruebas de integración de Etapa 3 cubren, sobre PostgreSQL local:
    - #1: `holiday_in_vacation_range_policy = NULL`; rangos de vacaciones con feriados hábiles se
      bloquean hasta definición.
    - #2: motor de devengamiento desactivado (`accrual_engine_enabled = false`); tasas solo como
-     propuesta y simulador sin persistencia.
+     propuesta y sin simulador (retirado el 28/12/2026).
    - #6: medio día de docencia no implementado (`halfDayEnabled = false`).
-   - #10: formato de saldos iniciales es técnico provisional (`TECHNICAL_PROVISIONAL_V1`).
+   - #10: formato de saldos iniciales es técnico provisional (`TECHNICAL_PROVISIONAL_V1`),
+     incluida la plantilla Excel/CSV.
 2. **Sin boletas ni consumos reales:** no existen aún boletas, reservas, consumos, reprogramaciones,
    correlativos, QR, adjuntos ni reportes de asistencia (Etapas 4–8).
 3. **Semillas demo:** horarios, asignaciones, CAS y feriados son ficticios y de desarrollo; los
    feriados están marcados como no oficiales. No usar en producción.
-4. **Saldos decimales:** la base y la API usan `NUMERIC`/enteros escalados; el simulador no aplica
-   redondeo definitivo. Cualquier cambio de fórmula/redondeo requiere definición formal y nueva
-   versión.
+4. **Saldos decimales:** la base y la API usan `NUMERIC`/enteros escalados; no hay cálculo de
+   devengamiento ni redondeo definitivo. Cualquier cambio de fórmula/redondeo requiere definición
+   formal y nueva versión.
 5. **Pruebas de integración:** usan la base de `.env` y limpian datos con sufijo aleatorio; no
    ejecutar en producción. La prueba de política restaura el valor previo del parámetro.
 6. **Git:** trabajo local en rama `etapa-3`; **no se hizo push, merge, rebase ni cambio de rama**.

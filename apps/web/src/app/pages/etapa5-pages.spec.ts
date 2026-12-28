@@ -278,16 +278,17 @@ describe('Páginas de Etapa 5', () => {
     vi.restoreAllMocks();
   });
 
-  it('Dashboard muestra saldo, uso, boleta activa y política pendiente', async () => {
+  it('Dashboard muestra saldos simples, dos horas restantes y boleta activa', async () => {
     const user = authUser(OWN_EMPLOYEE_ID, [
       'vacation-balances.read',
       'vacation-requests.write',
     ]);
     const { fixture, httpMock } = await setup(RequestDashboardPage, user);
     try {
-      httpMock
-        .expectOne('/api/vacation-requests/rules')
-        .flush(rulesFixture());
+      const loadingText = text(fixture);
+      expect(loadingText).toContain('Cargando saldo y cupo…');
+      expect(loadingText).not.toContain('Sin saldo o cupo disponible');
+
       httpMock
         .expectOne(
           `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
@@ -304,20 +305,26 @@ describe('Páginas de Etapa 5', () => {
         )
         .flush([blockFixture()]);
       httpMock
-        .expectOne(`/api/vacation-requests?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .expectOne(`/api/vacation-requests?year=${YEAR}`)
         .flush([requestFixture({ status: 'ELABORADO' })]);
 
       await fixture.whenStable();
       fixture.detectChanges();
       const content = text(fixture);
       expect(content).toContain('Mis saldos y boletas');
-      expect(content).toContain('Saldo disponible');
-      expect(content).toContain('22.5');
-      expect(content).toContain('20.5');
+      expect(content).toContain('Dos horas administrativas');
+      expect(content).toContain('1 h');
+      expect(content).toContain('Restantes en enero de');
+      expect(content).toContain('2 h al mes, no acumulables');
+      expect(content).toContain('Vacación programada');
+      expect(content).toContain('20.5 días');
       expect(content).toContain('Permiso con goce de haberes');
-      expect(content).toContain('Boletas activas');
-      expect(content).toContain('Sin definir');
-      expect(content).toContain('Tolerancia de marcado: 5 minutos');
+      expect(content).toContain('Vacación a cuenta');
+      expect(content).toContain('Boleta activa');
+      expect(content).toContain('Ver boleta (Elaborado)');
+      expect(content).toContain('Últimas solicitudes');
+      expect(content).not.toContain('Tolerancia de marcado');
+      expect(content).not.toContain('Reglas informativas');
       httpMock.verify();
     } finally {
       httpMock.verify();
@@ -397,6 +404,18 @@ describe('Páginas de Etapa 5', () => {
           `/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`,
         )
         .flush([]);
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush(balanceFixture());
+      httpMock
+        .expectOne(
+          `/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`,
+        )
+        .flush(usageFixture());
+      fixture.detectChanges();
+      expect(text(fixture)).toMatch(/disponible\s+1 de 2 día\(s\)/);
 
       const component = fixture.componentInstance as unknown as {
         form: {
@@ -456,6 +475,75 @@ describe('Páginas de Etapa 5', () => {
         ['/solicitudes', REQUEST_ID],
         expect.objectContaining({ state: expect.any(Object) }),
       );
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Formulario avisa y bloquea envío sin saldo de vacaciones o cupo de dos horas', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestFormPage,
+      user,
+      routeStub({ type: 'VACACION_PROGRAMADA' }),
+    );
+    try {
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
+        .flush([]);
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush({
+          ...balanceFixture(),
+          availableDays: '0',
+          reservedDays: '2',
+          consumedDays: '20.5',
+        });
+      httpMock
+        .expectOne(`/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .flush(usageFixture());
+      fixture.detectChanges();
+
+      const component = fixture.componentInstance as unknown as {
+        form: {
+          controls: Record<string, { setValue(value: unknown): void }>;
+        };
+        balanceWarning: () => string | null;
+        formError: () => string | null;
+        openSend(): void;
+      };
+      const initialContent = text(fixture);
+      expect(initialContent).toContain('Sin saldo o cupo suficiente');
+      expect(initialContent).toContain('No tiene saldo de vacaciones disponible');
+
+      component.form.controls['startDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['endDate'].setValue(`${YEAR}-01-13`);
+      component.form.controls['justification'].setValue('Vacaciones de prueba');
+      fixture.detectChanges();
+      expect(component.balanceWarning()).toContain('No tiene saldo de vacaciones');
+      component.openSend();
+      expect(component.formError()).toContain('No tiene saldo de vacaciones');
+      httpMock.expectNone('/api/vacation-requests/preview');
+
+      component.form.controls['vacationType'].setValue('DOS_HORAS_ADMINISTRATIVAS');
+      component.form.controls['startDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['minutes'].setValue(120);
+      component.form.controls['firstMarkTime'].setValue('08:00');
+      fixture.detectChanges();
+      expect(component.balanceWarning()).toContain('No tiene cupo suficiente');
+      const twoHoursContent = text(fixture);
+      expect(twoHoursContent).toContain('Cupo de dos horas administrativas');
+      expect(twoHoursContent).toContain('Sin saldo o cupo suficiente');
+      component.openSend();
+      expect(component.formError()).toContain('No tiene cupo suficiente');
+      httpMock.expectNone('/api/vacation-requests/preview');
       httpMock.verify();
     } finally {
       httpMock.verify();

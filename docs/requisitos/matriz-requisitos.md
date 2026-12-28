@@ -14,11 +14,11 @@
 | RF-004 | Historial CAS/antigüedad calculado automáticamente desde la fecha reconocida por RRHH y la escala vigente (sin registro manual) | AGENTS §6; Plan 3.2 | CONFIRMADA (escala PENDIENTE_RRHH #12) | RRHH/CAS | Fronteras 1, 2 y 5 años (día anterior/exacto/siguiente); registro manual `405` |
 | RN-001 | Escala: ≥1 y <2 años = 15 días; ≥2 y <5 = 20 días; ≥5 (incluye >10) = 30 días | AGENTS §6 | CONFIGURABLE con historial | Escalas | Pruebas de frontera; cambio de tramo no altera pasado |
 | RN-002 | Tramos y tasas administrables con vigencia; no hardcodear | AGENTS §6 | CONFIGURABLE | Parámetros | Cambio con vigencia futura |
-| RN-003 | Devengamiento diario L–V; tasa y redondeo definidos por RRHH; `0.0835 × 240 = 20.04`; ~261 L–V × 0.0625 = 16.3 | AGENTS §6; Plan 5.3, 3.3 | PENDIENTE_RRHH (motor desactivado) | Saldos | Simulador; no generar saldos definitivos sin aprobación |
+| RN-003 | Devengamiento diario L–V; tasa y redondeo definidos por RRHH; `0.0835 × 240 = 20.04`; ~261 L–V × 0.0625 = 16.3 | AGENTS §6; Plan 5.3, 3.3 | PENDIENTE_RRHH (motor desactivado) | Saldos | No generar saldos definitivos sin aprobación; sin simulador |
 | RN-004 | No conceder días futuros no devengados; conservar saldo arrastrado; no modificar historial (solo asientos compensatorios) | AGENTS §6 | CONFIRMADA | Saldos | Libro auditable y arrastre entre gestiones |
 | RF-005 | Horarios individuales con vigencia e historial; continuo/discontinuo/lactancia/docencia | AGENTS §7 | CONFIRMADA | Horarios | CRUD con vigencias |
 | RN-005 | Medio día: continuo 4 h (8 h), discontinuo 4 h (8 h), lactancia 3,5 h (7 h) | AGENTS §7 | CONFIRMADA | Horarios | Cálculo por parámetros vigentes |
-| RN-006 | Estudiantil/docencia: franjas, reposición y tolerancia configurables; **medio día no implementado** | AGENTS §7 | PENDIENTE_RRHH | Horarios | Función bloqueada hasta definición |
+| RN-006 | Estudiantil/docencia: franjas, reposición y tolerancia configurables; **medio día no implementado** | AGENTS §7 | PENDIENTE_RRHH | Horarios | Tolerancia en minutos configurable en todos los tipos (0–120, por defecto 5); medio día bloqueado hasta definición |
 | RF-006 | Calendario laboral institucional y feriados oficiales editables, con historial | AGENTS §11; Plan 3.4 | CONFIRMADA | Calendario | CRUD y consulta por fecha |
 | RN-007 | Solo cuentan días L–V; no se piden permisos/vacaciones en feriado; feriado nunca descuenta | AGENTS §11 | CONFIRMADA | Calendario/Boletas | Bloqueo en feriado y fin de semana |
 | RN-008 | Feriado dentro de rango de vacaciones: `EXCLUIR` o `BLOQUEAR` | AGENTS §11 | PENDIENTE_RRHH (parámetro sin valor por defecto) | Calendario/Boletas | Mientras no se defina: bloquear envío del rango; probar ambas opciones |
@@ -66,7 +66,7 @@
 | --- | --- | --- | --- |
 | 1 (completada) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
 | 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
-| 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, simulación, importación, políticas `EXCLUIR`/`BLOQUEAR`/`null` |
+| 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, importación Excel/CSV, políticas `EXCLUIR`/`BLOQUEAR`/`null`, tolerancia configurable |
 | 4 (completada) | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas, transiciones, límites, ajustes y cierre anual | Integración PostgreSQL (12 subtests), unitarias (5), concurrencia e idempotencia |
 | 5 (completada) | RF-007..010, RN-009, RN-015..017, RF-012 (adjuntos) | Boletas de los cuatro tipos, dashboard/bandejas/formularios web, adjuntos y bloqueo activo | Unitarias por tipo, límites, anticipación, bloqueos, adjuntos y pruebas web |
 | 6 | RF-011, RN-012..014 (flujo completo) | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
@@ -109,11 +109,11 @@ RR. HH. **no** se resolvieron por inferencia: quedaron configurables, bloqueadas
 | RF-004 Historial CAS automático desde la antigüedad reconocida | Implementado | `GET /api/employees/:id/cas-records` (con `asOfDate` opcional) calcula los tramos alcanzados desde `recognized_seniority_date` y la escala vigente; `POST` responde `405 CAS_MANUAL_DISABLED`; la ficha web muestra el historial sin formulario manual |
 | RN-001 Escala 15/20/30 con fronteras exactas | Implementado como `CONFIGURABLE` con estado `PENDING_RRHH` | Versión base v1 vigente desde `2000-01-01`; pruebas de fronteras de 1, 2 y 5 años (día anterior/exacto/siguiente); `<1` sin derecho (pendiente #11); `>10` sigue 30 sin bonos |
 | RN-002 Tramos/tasas administrables con vigencia e historial | Implementado | `POST /api/vacation-rules/entitlements` y `/accrual` con vigencia no pasada, unicidad y nuevas versiones `PENDING_RRHH`; no alteran el pasado |
-| RN-003 Devengamiento diario L–V; tasa y redondeo definidos por RRHH | `PENDIENTE_RRHH`; motor desactivado | `accrual_engine_enabled = false`; tasas propuestas registradas; simulador con `simulationOnly: true`, sin persistir saldos, con advertencias `0.0835 × 240 = 20.04` y `0.0625 × 261` |
+| RN-003 Devengamiento diario L–V; tasa y redondeo definidos por RRHH | `PENDIENTE_RRHH`; motor desactivado | `accrual_engine_enabled = false`; tasas propuestas registradas; sin simulador ni generación de saldos; advertencias `0.0835 × 240 = 20.04` y `0.0625 × 261` |
 | RN-004 No conceder días futuros; conservar arrastre; libro auditable | Implementado base en carga inicial | `vacation_initial_balances` y `vacation_ledger` (`SALDO_INICIAL` + `ARRASTRE_INICIAL`); no se implementan consumos/reservas hasta Etapas 4–5 |
 | RF-005 Horarios individuales con vigencia e historial | Implementado | CRUD `/api/schedules`; asignaciones `/api/employees/:id/schedules` con vigencia, solapamiento y bloqueo de cambios estructurales en uso; `replaceOverlapping` permite el cambio de horario cerrando asignaciones anteriores en transacción; ficha web |
 | RN-005 Medio día continuo/discontinuo/lactancia desde parámetros | Implementado | `halfDayMinutes = workMinutes / 2`; 4 h para 8 h y 3,5 h para lactancia de 7 h; validado en unitarias e integración |
-| RN-006 Estudiantil/docencia: franjas, reposición y tolerancia configurables; medio día no implementado | Implementado / `PENDIENTE_RRHH` (#6) | Segmentos `CLASES` + `JORNADA`, `classMinutes`, `replacementMinutes` (60 por defecto) y `markToleranceMinutes` (5 por defecto); `halfDayEnabled: false`, `halfDayMinutes: null` y motivo pendiente |
+| RN-006 Estudiantil/docencia: franjas, reposición y tolerancia configurables; medio día no implementado | Implementado / `PENDIENTE_RRHH` (#6) | Segmentos `CLASES` + `JORNADA`, `classMinutes` y `replacementMinutes` (60 por defecto); `markToleranceMinutes` en minutos para todos los tipos (0–120, por defecto 5); `halfDayEnabled: false`, `halfDayMinutes: null` y motivo pendiente |
 | RF-006 Calendario laboral y feriados editables | Implementado | CRUD `/api/calendar/years` y `/holidays`, importación `/holidays/import`, consulta `/day`, `/range-check`, `/settings`; auditoría |
 | RN-007 Solo L–V; feriado no descuenta; bloqueo de permisos en feriados/fines de semana | Implementado | `range-check` con `PERMISO` bloquea sábados, domingos y feriados; feriado nunca resta en `EXCLUIR` |
 | RN-008 Feriado dentro de rango de vacaciones (`EXCLUIR`/`BLOQUEAR`) | Implementado como parámetro sin valor por defecto (`PENDIENTE_RRHH` #1) | `holiday_in_vacation_range_policy = NULL`; `NULL` bloquea rangos con feriados hábiles (`HOLIDAY_POLICY_UNDEFINED`); integración prueba `EXCLUIR`, `BLOQUEAR` y restaura `NULL` |
@@ -122,9 +122,16 @@ RR. HH. **no** se resolvieron por inferencia: quedaron configurables, bloqueadas
 | RNF-005 Entorno local nativo | Implementado | Sin Docker ni dependencias nuevas |
 
 **Fuera de alcance de Etapa 3:** boletas, reservas/consumos de saldo, devengamiento automático,
-reprogramaciones, correlativos, QR, adjuntos y reportes de asistencia. El simulador no genera
-saldos definitivos. Los pendientes #1, #2, #6 y #10 permanecen abiertos y documentados en
-[`pendientes-rrhh.md`](./pendientes-rrhh.md).
+reprogramaciones, correlativos, QR, adjuntos y reportes de asistencia. No hay simulador ni
+generación de saldos definitivos. Los pendientes #1, #2, #6 y #10 permanecen abiertos y
+documentados en [`pendientes-rrhh.md`](./pendientes-rrhh.md).
+
+**Revisión funcional (28/12/2026):** se configuró la tolerancia de marcado en minutos para todos
+los tipos de horario, se retiró el simulador de devengamiento (el motor sigue desactivado, #2) y
+se agregó carga masiva de saldos iniciales por plantilla Excel/CSV con validación opcional de
+unidad institucional (formato aún provisional, #10). El panel `/solicitudes` se simplificó y
+muestra las dos horas administrativas restantes del mes (2 h/mes, no acumulables); la plantilla
+Excel/CSV incluye esa regla como información sin convertirla en saldo importable.
 
 ## Avance de implementación — Etapa 4 (22/12/2026)
 

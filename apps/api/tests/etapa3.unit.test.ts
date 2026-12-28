@@ -19,10 +19,22 @@ import {
 import { casInternals } from '../src/modules/organization/cas.service.js';
 import { scheduleInternals } from '../src/modules/organization/schedules.service.js';
 import {
+  buildInitialBalanceTemplateCsv,
+  buildInitialBalanceTemplateXlsx,
+  INITIAL_BALANCE_TEMPLATE_HEADERS,
+  INITIAL_BALANCE_TWO_HOURS_NOTE,
+  INITIAL_BALANCE_TWO_HOURS_ROWS,
+  INITIAL_BALANCE_TWO_HOURS_SHEET,
+  parseInitialBalanceFile,
+  resolveInitialBalanceFileKind,
+} from '../src/modules/balances/initial-balance-files.js';
+import {
   anniversaryDateIso,
   completedYears,
   findEntitlementRange,
 } from '../src/modules/vacation/seniority.js';
+import { decodeCsvText, parseCsv } from '../src/shared/csv.js';
+import { buildXlsx, buildXlsxWorkbook, readXlsx, readXlsxSheets } from '../src/shared/xlsx.js';
 
 test('Etapa 3: decimales escalados, formato y límites sin float', () => {
   assert.equal(parseDecimal('0.0835', 'tasa', 10), 835_000_000n);
@@ -180,4 +192,187 @@ test('Etapa 3: cálculo de horas de horarios y medio día pendiente en docencia'
   assert.equal(docencia.halfDayMinutes, null);
   assert.equal(docencia.halfDayEnabled, false);
   assert.match(docencia.halfDayReason ?? '', /pendiente.*#6/i);
+});
+
+test('Etapa 3: lector CSV y XLSX nativos', () => {
+  const csv = Buffer.from(
+    '\uFEFFcodigo;saldo;notas\r\n"SIS-001";15.5;"Dice ""hola""";\r\nSIS-002;0;"linea1\nlinea2"\r\n\r\n',
+    'utf8',
+  );
+  assert.deepEqual(parseCsv(csv), [
+    ['codigo', 'saldo', 'notas'],
+    ['SIS-001', '15.5', 'Dice "hola"', ''],
+    ['SIS-002', '0', 'linea1\nlinea2'],
+  ]);
+  assert.equal(decodeCsvText(Buffer.from('\uFEFFtexto', 'utf8')), 'texto');
+  assert.equal(
+    decodeCsvText(Buffer.from([0x61, 0x3b, 0x62, 0x0a, 0x6e, 0xfa, 0x6d])),
+    'a;b\nnúm',
+  );
+  assert.deepEqual(parseCsv(Buffer.from('   \r\n', 'utf8')), []);
+  assert.deepEqual(parseCsv(Buffer.from('a\tb\n1\t2', 'utf8')), [
+    ['a', 'b'],
+    ['1', '2'],
+  ]);
+  assert.deepEqual(parseCsv(Buffer.from('a,b\n"x,y",z', 'utf8')), [
+    ['a', 'b'],
+    ['x,y', 'z'],
+  ]);
+
+  const rows = [
+    ['institutionalId', 'balanceDays', 'notas'],
+    ['SIS-001', '15.5', 'Áéí <>&"\''],
+    ['SIS-002', '', ''],
+  ];
+  const xlsx = buildXlsx(rows, 'Saldos: prueba/1');
+  const parsed = readXlsx(xlsx);
+  assert.deepEqual(parsed, rows);
+  assert.equal(parsed[1]?.[2], 'Áéí <>&"\'');
+
+  const workbook = buildXlsxWorkbook([
+    { name: 'Saldos', rows },
+    { name: 'Dos horas administrativas', rows: [['Concepto', 'Detalle'], ['Límite', '2 horas']] },
+  ]);
+  const sheets = readXlsxSheets(workbook);
+  assert.deepEqual(
+    sheets.map((sheet) => sheet.name),
+    ['Saldos', 'Dos horas administrativas'],
+  );
+  assert.deepEqual(sheets[0]?.rows, rows);
+  assert.deepEqual(sheets[1]?.rows, [['Concepto', 'Detalle'], ['Límite', '2 horas']]);
+
+  assert.throws(
+    () => readXlsx(Buffer.from('no es un xlsx', 'utf8')),
+    (error: unknown) => error instanceof Error && /xlsx|ZIP/i.test(error.message),
+  );
+  assert.throws(
+    () => readXlsx(Buffer.alloc(0)),
+    (error: unknown) => error instanceof Error && /vacío/i.test(error.message),
+  );
+});
+
+test('Etapa 3: planillas de saldos iniciales, alias, plantillas y errores', () => {
+  assert.equal(resolveInitialBalanceFileKind('saldos.XLSX', 'text/csv'), 'XLSX');
+  assert.equal(resolveInitialBalanceFileKind('saldos.csv', 'application/octet-stream'), 'CSV');
+  assert.equal(resolveInitialBalanceFileKind(undefined, 'text/csv'), 'CSV');
+  assert.equal(
+    resolveInitialBalanceFileKind(
+      undefined,
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ),
+    'XLSX',
+  );
+  assert.throws(
+    () => resolveInitialBalanceFileKind('saldos.xls', 'application/vnd.ms-excel'),
+    (error: unknown) => error instanceof AppError && error.code === 'UNSUPPORTED_FILE_TYPE',
+  );
+  assert.throws(
+    () => resolveInitialBalanceFileKind('saldos.txt', 'text/plain'),
+    (error: unknown) => error instanceof AppError && error.code === 'UNSUPPORTED_FILE_TYPE',
+  );
+
+  const csvTemplate = buildInitialBalanceTemplateCsv();
+  assert.equal(csvTemplate[0], 0xef);
+  assert.equal(csvTemplate[1], 0xbb);
+  assert.equal(csvTemplate[2], 0xbf);
+  const csvTemplateRows = parseCsv(csvTemplate);
+  assert.deepEqual(csvTemplateRows[0], [`# ${INITIAL_BALANCE_TWO_HOURS_NOTE}`]);
+  assert.deepEqual(csvTemplateRows[1], [...INITIAL_BALANCE_TEMPLATE_HEADERS]);
+
+  const templateSheets = readXlsxSheets(buildInitialBalanceTemplateXlsx());
+  assert.equal(templateSheets.length, 2);
+  assert.equal(templateSheets[0]?.name, 'Saldos');
+  assert.deepEqual(templateSheets[0]?.rows, [[...INITIAL_BALANCE_TEMPLATE_HEADERS]]);
+  assert.equal(templateSheets[1]?.name, INITIAL_BALANCE_TWO_HOURS_SHEET);
+  assert.deepEqual(templateSheets[1]?.rows, INITIAL_BALANCE_TWO_HOURS_ROWS);
+
+  const commentedCsv = Buffer.from(
+    `# ${INITIAL_BALANCE_TWO_HOURS_NOTE}\r\n${INITIAL_BALANCE_TEMPLATE_HEADERS.join(',')}\r\nT3-003,15,0,ACTA-3,,,\r\n`,
+    'utf8',
+  );
+  const parsedCommented = parseInitialBalanceFile(commentedCsv, 'saldos.csv', 'text/csv');
+  assert.equal(parsedCommented.rows[0]?.institutionalId, 'T3-003');
+  assert.equal(parsedCommented.rows[0]?.balanceDays, '15');
+
+  const csvContent = Buffer.from(
+    '\uFEFFCódigo funcionario;Saldo total;Saldo arrastre;Referencia de respaldo;Notas;Código unidad;Unidad institucional\r\n' +
+      ' t3-001 ;15,5;5;ACTA-1;nota;COD-2;Unidad Dos\r\n',
+    'utf8',
+  );
+  const parsedCsv = parseInitialBalanceFile(csvContent, 'saldos.csv', 'text/csv');
+  assert.equal(parsedCsv.kind, 'CSV');
+  assert.deepEqual(parsedCsv.rows, [
+    {
+      institutionalId: 't3-001',
+      balanceDays: '15.5',
+      carriedOverDays: '5',
+      evidenceReference: 'ACTA-1',
+      notes: 'nota',
+      departmentCode: 'COD-2',
+      departmentName: 'Unidad Dos',
+    },
+  ]);
+
+  const xlsxContent = buildXlsx([
+    [...INITIAL_BALANCE_TEMPLATE_HEADERS],
+    [
+      'T3-002',
+      '20',
+      '0',
+      'ACTA-2',
+      '',
+      'COD-1',
+      'Unidad Uno',
+    ],
+  ]);
+  const parsedXlsx = parseInitialBalanceFile(xlsxContent, 'saldos.xlsx');
+  assert.equal(parsedXlsx.kind, 'XLSX');
+  assert.deepEqual(parsedXlsx.rows[0], {
+    institutionalId: 'T3-002',
+    balanceDays: '20',
+    carriedOverDays: '0',
+    evidenceReference: 'ACTA-2',
+    notes: null,
+    departmentCode: 'COD-1',
+    departmentName: 'Unidad Uno',
+  });
+
+  assert.throws(
+    () => parseInitialBalanceFile(Buffer.alloc(0), 'saldos.csv'),
+    (error: unknown) => error instanceof AppError && error.code === 'EMPTY_FILE',
+  );
+  assert.throws(
+    () => parseInitialBalanceFile(Buffer.from('institutionalId,balanceDays\nX,1\n'), 'saldos.csv'),
+    (error: unknown) => error instanceof AppError && error.code === 'MISSING_COLUMNS',
+  );
+  assert.throws(
+    () =>
+      parseInitialBalanceFile(
+        Buffer.from(
+          'institutionalId,balanceDays,carriedOverDays,evidenceReference\n',
+          'utf8',
+        ),
+        'saldos.csv',
+      ),
+    (error: unknown) => error instanceof AppError && error.code === 'NO_DATA_ROWS',
+  );
+  assert.throws(
+    () =>
+      parseInitialBalanceFile(
+        Buffer.from(
+          'institutionalId,balanceDays,carriedOverDays,evidenceReference,institutionalId\nX,1,0,E,X\n',
+          'utf8',
+        ),
+        'saldos.csv',
+      ),
+    (error: unknown) => error instanceof AppError && error.code === 'DUPLICATED_COLUMN',
+  );
+  const manyRows = [
+    'institutionalId,balanceDays,carriedOverDays,evidenceReference',
+    ...Array.from({ length: 2001 }, (_, index) => `X-${index},1,0,E-${index}`),
+  ].join('\n');
+  assert.throws(
+    () => parseInitialBalanceFile(Buffer.from(manyRows, 'utf8'), 'saldos.csv'),
+    (error: unknown) => error instanceof AppError && error.code === 'TOO_MANY_ROWS',
+  );
 });

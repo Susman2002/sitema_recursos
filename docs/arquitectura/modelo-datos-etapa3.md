@@ -9,7 +9,7 @@
 
 | Tabla | Propósito | Claves y restricciones relevantes |
 | --- | --- | --- |
-| `work_schedules` | Catálogo de tipos de horario | `code` único; tipo en `CONTINUO`, `DISCONTINUO`, `LACTANCIA`, `ESTUDIANTIL_DOCENCIA`; minutos de descanso, clases, reposición y tolerancia con `CHECK` |
+| `work_schedules` | Catálogo de tipos de horario | `code` único; tipo en `CONTINUO`, `DISCONTINUO`, `LACTANCIA`, `ESTUDIANTIL_DOCENCIA`; minutos de descanso, clases, reposición y tolerancia con `CHECK`; `mark_tolerance_minutes` aplica a todos los tipos (0–120, por defecto 5 al crear/editar si se omite) |
 | `schedule_segments` | Segmentos horarios (`JORNADA`, `CLASES`, `DESCANSO`) | `start_time < end_time`; orden único por horario; `ON DELETE CASCADE` al eliminar un horario sin asignaciones |
 | `employee_schedule_assignments` | Asignaciones individuales con vigencia e historial | `valid_to IS NULL OR valid_to >= valid_from`; inicio único por funcionario; solapamientos rechazados en transacción salvo `replaceOverlapping = true`, que cierra las asignaciones anteriores el día previo a `validFrom` y reemplaza en sitio si inician el mismo día; `schedule_id` con `ON DELETE RESTRICT` |
 | `cas_records` | Tabla legada de registros CAS manuales (sin altas nuevas) | Conserva la restricción única por `(employee_id, effective_date, recognized_seniority_date)`; el historial CAS vigente se calcula en consulta desde `employees.recognized_seniority_date` y los tramos de `vacation_entitlement_*`; `POST /api/employees/:id/cas-records` responde `405 CAS_MANUAL_DISABLED` |
@@ -66,9 +66,12 @@ legado de la migración `0003`.
 1. **Política de feriados en rangos de vacaciones (#1):** el parámetro nace `NULL`; el backend bloquea
    rangos de vacaciones que contengan feriados hábiles mientras no se defina `EXCLUIR` o `BLOQUEAR`.
 2. **Devengamiento (#2):** `accrual_engine_enabled = false`; las tasas están registradas solo como
-   propuesta; el simulador no persiste saldos.
+   propuesta; no existe cálculo ni generación automática de `DEVENGAMIENTO` ni simulador. El motor de
+   saldos de Etapa 4 solo reconstruye movimientos ya registrados en el libro.
 3. **Origen histórico del formato de carga (#10):** la importación usa el formato técnico provisional
-   `TECHNICAL_PROVISIONAL_V1`; el formato oficial queda pendiente.
+   `TECHNICAL_PROVISIONAL_V1`, con carga JSON o masiva por plantilla Excel/CSV (`.xlsx`/`.csv`) y
+   validación opcional de unidad institucional contra la unidad actual del funcionario; el formato
+   oficial queda pendiente.
 4. **Demás pendientes (#3–#9, #11–#12):** no se crearon tablas de boletas, reservas, QR, adjuntos ni
    reprogramaciones en esta etapa; la antigüedad menor a 1 año sigue sin derecho definido.
 

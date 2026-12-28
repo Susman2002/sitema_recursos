@@ -32,6 +32,7 @@
             <th>Tipo</th>
             <th>Jornada</th>
             <th>Medio día</th>
+            <th>Tolerancia</th>
             <th>Segmentos</th>
             <th>Estado</th>
             <th></th>
@@ -56,6 +57,7 @@
                   <p-tag value="Pendiente (#6)" severity="warn" />
                 }
               </td>
+              <td>{{ schedule.markToleranceMinutes ?? 5 }} min</td>
               <td>{{ segmentSummary(schedule) }}</td>
               <td>
                 <p-tag
@@ -286,8 +288,20 @@
         />
       </div>
 
-      @if (form.scheduleType === 'DISCONTINUO') {
-        <div class="form-row">
+      <div class="form-row">
+        <div class="field">
+          <label for="schedule-tolerance">Tolerancia de marcado (minutos)</label>
+          <input
+            pInputText
+            id="schedule-tolerance"
+            name="markToleranceMinutes"
+            type="number"
+            min="0"
+            max="120"
+            [(ngModel)]="form.markToleranceMinutes"
+          />
+        </div>
+        @if (form.scheduleType === 'DISCONTINUO') {
           <div class="field">
             <label for="schedule-break">Descanso mínimo entre turnos (minutos)</label>
             <input
@@ -300,11 +314,8 @@
               [(ngModel)]="form.breakMinutes"
             />
           </div>
-        </div>
-      }
-
-      @if (form.scheduleType === 'ESTUDIANTIL_DOCENCIA') {
-        <div class="form-row">
+        }
+        @if (form.scheduleType === 'ESTUDIANTIL_DOCENCIA') {
           <div class="field">
             <label for="schedule-class">Franja de clases (minutos)</label>
             <input
@@ -329,19 +340,9 @@
               [(ngModel)]="form.replacementMinutes"
             />
           </div>
-          <div class="field">
-            <label for="schedule-tolerance">Tolerancia de marcado (minutos)</label>
-            <input
-              pInputText
-              id="schedule-tolerance"
-              name="markToleranceMinutes"
-              type="number"
-              min="0"
-              max="120"
-              [(ngModel)]="form.markToleranceMinutes"
-            />
-          </div>
-        </div>
+        }
+      </div>
+      @if (form.scheduleType === 'ESTUDIANTIL_DOCENCIA') {
         <p class="muted">
           Medio día para horario estudiantil/docencia pendiente de confirmación por RR. HH. (#6).
         </p>

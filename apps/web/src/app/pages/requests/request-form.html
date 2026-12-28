@@ -9,7 +9,7 @@
       </p>
     </div>
     <div class="actions">
-      <a class="action-link" routerLink="/solicitudes">Saldos y reglas</a>
+      <a class="action-link" routerLink="/solicitudes">Mis saldos</a>
       <a class="action-link" routerLink="/solicitudes/lista">Mis solicitudes</a>
     </div>
   </div>
@@ -50,6 +50,44 @@
       </div>
 
       <p class="muted">{{ typeHelp() }}</p>
+
+      @if (isTwoHours()) {
+        @if (usage(); as current) {
+          <p class="muted">
+            <strong>Cupo de dos horas administrativas ({{ current.month }}):</strong>
+            disponible {{ formatMinutes(current.twoHoursAvailableMinutes) }} · usado
+            {{ current.twoHoursUsedMinutes }} de {{ current.twoHoursLimitMinutes }} min.
+          </p>
+        }
+      } @else if (isPermiso()) {
+        @if (usage(); as current) {
+          <p class="muted">
+            <strong>Permiso con goce de haberes ({{ current.year }}):</strong>
+            disponible {{ current.permitAvailableDays }} de {{ current.permitLimitDays }} día(s).
+          </p>
+        }
+      } @else {
+        @if (balance(); as summary) {
+          <p class="muted">
+            <strong>Saldo de vacaciones disponible ({{ summary.year }}):</strong>
+            {{ summary.availableDays }} día(s) · reservado {{ summary.reservedDays }} · consumido
+            {{ summary.consumedDays }}.
+          </p>
+        }
+        @if (vacationType() === 'VACACION_A_CUENTA' && usage(); as current) {
+          <p class="muted">
+            Cupo anual de vacación a cuenta ({{ current.year }}): disponible
+            {{ current.aCuentaAvailableDays }} de {{ current.aCuentaLimitDays }} día(s).
+          </p>
+        }
+      }
+
+      @if (balanceWarning(); as warning) {
+        <div class="notice" role="alert">
+          <strong>Sin saldo o cupo suficiente:</strong> {{ warning }} El envío está bloqueado; el
+          servidor también valida la disponibilidad al guardar y enviar.
+        </div>
+      }
 
       @if (legacyMode()) {
         <div class="notice">
@@ -198,6 +236,7 @@
           label="Enviar boleta"
           icon="pi pi-send"
           [loading]="previewing() || submitting()"
+          [disabled]="balanceWarning() !== null"
           (onClick)="openSend()"
         />
         <a class="action-link" [routerLink]="goBack()">Cancelar</a>

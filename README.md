@@ -22,18 +22,21 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
 - Contratos HTTP compartidos en `@rrhh/contracts`.
 - **Etapa 3 – parametrización de RR. HH.:**
   - Horarios (`CONTINUO`, `DISCONTINUO`, `LACTANCIA`, `ESTUDIANTIL_DOCENCIA`) con segmentos,
-    validación de duración/estructura, medio día derivado y bloqueado en docencia (pendiente #6);
+    validación de duración/estructura, tolerancia de marcado en minutos configurable para todos
+    los tipos (0–120, por defecto 5), medio día derivado y bloqueado en docencia (pendiente #6);
     asignaciones individuales con vigencia e historial. Pantalla `/horarios`.
-  - Registro CAS con evidencia e historial laboral; escalas de derechos y tasas diarias
-    versionadas con vigencia (`PENDING_RRHH`). Simulador de devengamiento con días L–V, feriados
-    y bisiestos, **sin persistir saldos** y con el motor automático desactivado. Pantalla
-    `/parametros`.
+  - Historial CAS calculado automáticamente desde la antigüedad reconocida (registro manual
+    deshabilitado); escalas de derechos y tasas diarias versionadas con vigencia (`PENDING_RRHH`).
+    Motor de devengamiento automático desactivado y **sin simulador de cálculo** (pendiente #2).
+    Pantalla `/parametros`.
   - Calendario laboral y feriados editables/importables; consulta por día y validación de rangos;
     parámetro de feriado en rangos de vacaciones (`EXCLUIR`/`BLOQUEAR`) sin valor por defecto.
     Pantalla `/calendario`.
-  - Saldos iniciales con previsualización, commit atómico, libro de movimientos y conciliación
-    (formato técnico provisional `TECHNICAL_PROVISIONAL_V1`, pendiente #10). Pantalla
-    `/saldos-iniciales`.
+  - Saldos iniciales con previsualización, commit atómico, libro de movimientos y conciliación;
+    carga masiva por plantilla Excel `.xlsx` o CSV descargable, con validación opcional de unidad
+    institucional contra el funcionario (formato técnico provisional `TECHNICAL_PROVISIONAL_V1`,
+    pendiente #10). La plantilla Excel incluye una hoja informativa de dos horas administrativas
+    (2 h al mes, no acumulables). Pantalla `/saldos-iniciales`.
   - Nuevos permisos: `schedules.*`, `vacation-rules.*`, `calendar.*`, `initial-balances.*`.
 - **Etapa 4 – motor de saldos, devengamiento y reservas (backend):**
   - Libro `vacation_ledger` extendido con tipos `SALDO_INICIAL`, `ARRASTRE_INICIAL`,
@@ -60,18 +63,20 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
     y marcados según el momento), vacación a cuenta (máximo 5 días, saldo disponible, 24 h de
     anticipación y obligación de reprogramación) y vacación programada (rango con días laborables
     calculados por calendario y saldo no comprometido).
-  - Pantallas web `/solicitudes` (saldo, uso, reglas y boletas activas), `/solicitudes/lista`
-    (borradores, enviadas e historial), formularios por tipo con resumen/confirmación y detalle con
-    decisiones. Edición y eliminación solo en borrador.
+  - Pantallas web `/solicitudes` («Mis saldos y boletas»: tarjetas simples con saldo de vacaciones
+    disponible, dos horas administrativas restantes del mes —2 h al mes, no acumulables—, permiso
+    con goce, vacación a cuenta y accesos directos), `/solicitudes/lista` (borradores, enviadas e
+    historial), formularios por tipo con resumen/confirmación, aviso y bloqueo de envío sin
+    saldo/cupo disponible, y detalle con decisiones. Edición y eliminación solo en borrador.
   - Previsualización de reglas (`POST /preview`), uso por funcionario (`GET /usage`) y bloqueo de
     una nueva boleta del mismo tipo mientras exista otra en `ELABORADO` o `APROBADO`
     (`GET /active-blocks` y `409 ACTIVE_REQUEST_OF_TYPE_EXISTS`).
   - Adjuntos digitalizados PDF/PNG/JPEG (máximo 2 MB) con validación de MIME, extensión, firma
     binaria, tamaño y `sha256`; almacenamiento privado y descarga autorizada.
   - Reglas pendientes conservadas: política de feriados en rangos `NULL` (bloquea rangos con
-    feriados hábiles), medio día de docencia bloqueado, tolerancia de 5 min solo informativa,
-    devengamiento desactivado y rechazo automático sin plazo. El correlativo y el QR oficial
-    corresponden a la Etapa 7.
+    feriados hábiles), medio día de docencia bloqueado, tolerancia administrativa configurable
+    sin aplicación automática a marcados reales, devengamiento desactivado y rechazo automático
+    sin plazo. El correlativo y el QR oficial corresponden a la Etapa 7.
 - Migraciones `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql`,
   `0003_etapa3_parametrizacion.sql`, `0004_etapa4_motor_saldos.sql` y
   `0005_etapa5_boletas.sql`; semillas demo de desarrollo idempotentes (bloqueadas en producción;

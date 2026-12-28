@@ -52,13 +52,5 @@ export function createVacationRulesRouter(pool: Pool, authenticate: RequestHandl
     }),
   );
 
-  router.post(
-    '/accrual/simulate',
-    requirePermission('vacation-rules.read'),
-    asyncHandler(async (req, res) => {
-      res.status(200).json(await service.simulateAccrual(req.body));
-    }),
-  );
-
   return router;
 }

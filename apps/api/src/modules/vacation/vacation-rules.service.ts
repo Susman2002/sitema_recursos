@@ -1,9 +1,5 @@
 import type {
-  AccrualAppliedRate,
   AccrualRulesOverview,
-  AccrualSimulation,
-  AccrualSimulationHoliday,
-  AccrualSimulationMonth,
   EntitlementEvaluation,
   VacationAccrualRate,
   VacationAccrualVersion,
@@ -19,11 +15,7 @@ import {
   parseDecimal,
   trimDecimalText,
 } from '../../shared/decimal.js';
-import {
-  enumerateDateRange,
-  isWeekendIso,
-  todayIsoLocal,
-} from '../../shared/dates.js';
+import { todayIsoLocal } from '../../shared/dates.js';
 import { badRequest, conflict, notFound } from '../../shared/errors.js';
 import {
   isRecord,
@@ -69,12 +61,6 @@ interface AccrualRateRow {
   version_id: string;
   annual_entitlement_days: string;
   daily_rate: string;
-}
-
-interface HolidaySimRow {
-  date: string;
-  name: string;
-  is_official: boolean;
 }
 
 export const ENTITLEMENT_PENDING_WARNING =
@@ -395,7 +381,7 @@ export class VacationRulesService {
       enginePendingReason:
         'Motor desactivado: la fórmula, tope anual, precisión y redondeo están pendientes de confirmación (#2).',
       precisionNote:
-        'Los valores se almacenan con NUMERIC. El simulador opera con enteros escalados hasta 10 decimales y no aplica redondeo definitivo.',
+        'Los valores se almacenan con NUMERIC y enteros escalados. La fórmula, el tope anual, la precisión y el redondeo definitivos están pendientes de confirmación (#2).',
       warnings: ACCRUAL_WARNINGS,
       versions: await this.loadAccrualVersions(this.pool),
     };
@@ -539,208 +525,4 @@ export class VacationRulesService {
     }
   }
 
-  async simulateAccrual(body: unknown): Promise<AccrualSimulation> {
-    const input = requireObject(body);
-    const recognizedSeniorityDate = requiredDate(
-      input.recognizedSeniorityDate,
-      'recognizedSeniorityDate',
-    );
-    const fromDate = requiredDate(input.fromDate, 'fromDate');
-    const toDate = requiredDate(input.toDate, 'toDate');
-    if (toDate < fromDate) {
-      throw badRequest('La fecha final no puede ser anterior a la fecha inicial', 'INVALID_DATE_RANGE');
-    }
-    const dates = enumerateDateRange(fromDate, toDate, 731);
-    const fixedVersionId = optionalUuid(input.versionId, 'versionId') ?? null;
-
-    const [entitlementVersions, accrualVersions, holidaysResult] = await Promise.all([
-      this.loadEntitlementVersions(this.pool),
-      this.loadAccrualVersions(this.pool),
-      this.pool.query<HolidaySimRow>(
-        `SELECT to_char(holiday_date, 'YYYY-MM-DD') AS date, name, is_official
-         FROM holidays
-         WHERE holiday_date BETWEEN $1 AND $2
-         ORDER BY holiday_date ASC`,
-        [fromDate, toDate],
-      ),
-    ]);
-
-    const sortedAccrual = [...accrualVersions].sort((a, b) =>
-      a.effectiveFrom === b.effectiveFrom
-        ? b.versionNumber - a.versionNumber
-        : b.effectiveFrom.localeCompare(a.effectiveFrom),
-    );
-    let fixedVersion: VacationAccrualVersion | null = null;
-    if (fixedVersionId) {
-      fixedVersion = accrualVersions.find((version) => version.id === fixedVersionId) ?? null;
-      if (!fixedVersion) {
-        throw badRequest('La versión de tasas indicada no existe', 'ACCRUAL_VERSION_NOT_FOUND');
-      }
-    } else if (!sortedAccrual.some((version) => version.effectiveFrom <= fromDate)) {
-      throw badRequest(
-        'No existe una versión de tasas vigente para la fecha inicial de la simulación',
-        'ACCRUAL_VERSION_NOT_FOUND',
-      );
-    }
-
-    const holidayMap = new Map<string, HolidaySimRow>();
-    for (const row of holidaysResult.rows) {
-      holidayMap.set(row.date, row);
-    }
-    const holidaysUsed: AccrualSimulationHoliday[] = holidaysResult.rows.map((row) => ({
-      date: row.date,
-      name: row.name,
-      isOfficial: row.is_official,
-    }));
-
-    interface MonthAccumulator {
-      calendarDays: number;
-      weekdays: number;
-      holidayWeekdays: number;
-      accruedWeekdaysOnly: bigint;
-      accruedExcludingHolidays: bigint;
-    }
-    const monthMap = new Map<string, MonthAccumulator>();
-    const appliedRateMap = new Map<string, AccrualAppliedRate>();
-    const rateScale = 10;
-    let totalWeekdays = 0;
-    let totalHolidayWeekdays = 0;
-    let totalBusinessDays = 0;
-    let accruedWeekdaysOnly = 0n;
-    let accruedExcludingHolidays = 0n;
-    let unqualifiedWeekdays = 0;
-    let missingRateWeekdays = 0;
-
-    for (const date of dates) {
-      const monthKey = date.slice(0, 7);
-      let month = monthMap.get(monthKey);
-      if (!month) {
-        month = {
-          calendarDays: 0,
-          weekdays: 0,
-          holidayWeekdays: 0,
-          accruedWeekdaysOnly: 0n,
-          accruedExcludingHolidays: 0n,
-        };
-        monthMap.set(monthKey, month);
-      }
-      month.calendarDays += 1;
-      if (isWeekendIso(date)) {
-        continue;
-      }
-
-      totalWeekdays += 1;
-      month.weekdays += 1;
-      const holiday = holidayMap.get(date) ?? null;
-      if (holiday) {
-        totalHolidayWeekdays += 1;
-        month.holidayWeekdays += 1;
-      } else {
-        totalBusinessDays += 1;
-      }
-
-      const accrualVersion =
-        fixedVersion ??
-        sortedAccrual.find((version) => version.effectiveFrom <= date) ??
-        null;
-      const evaluation = evaluateFromVersions(entitlementVersions, recognizedSeniorityDate, date);
-      const rate = accrualVersion && evaluation.entitlementDays
-        ? (accrualVersion.rates.find(
-            (item) =>
-              decimalKey(item.annualEntitlementDays) === decimalKey(evaluation.entitlementDays as string),
-          ) ?? null)
-        : null;
-      if (!evaluation.entitlementDays) {
-        unqualifiedWeekdays += 1;
-        continue;
-      }
-      if (!rate || !accrualVersion) {
-        missingRateWeekdays += 1;
-        continue;
-      }
-      const rateScaled = parseDecimal(rate.dailyRate, 'dailyRate', rateScale);
-      accruedWeekdaysOnly += rateScaled;
-      month.accruedWeekdaysOnly += rateScaled;
-      if (!holiday) {
-        accruedExcludingHolidays += rateScaled;
-        month.accruedExcludingHolidays += rateScaled;
-      }
-      const appliedKey = `${accrualVersion.id}:${decimalKey(rate.annualEntitlementDays)}:${decimalKey(rate.dailyRate)}`;
-      if (!appliedRateMap.has(appliedKey)) {
-        appliedRateMap.set(appliedKey, {
-          versionId: accrualVersion.id,
-          versionNumber: accrualVersion.versionNumber,
-          effectiveFrom: accrualVersion.effectiveFrom,
-          annualEntitlementDays: decimalKey(rate.annualEntitlementDays),
-          dailyRate: decimalKey(rate.dailyRate),
-        });
-      }
-    }
-
-    const months: AccrualSimulationMonth[] = [...monthMap.entries()].map(([month, values]) => ({
-      month,
-      calendarDays: values.calendarDays,
-      weekdays: values.weekdays,
-      holidayWeekdays: values.holidayWeekdays,
-      businessDays: values.weekdays - values.holidayWeekdays,
-      accruedWeekdaysOnly: formatScaled(values.accruedWeekdaysOnly, rateScale),
-      accruedExcludingHolidays: formatScaled(values.accruedExcludingHolidays, rateScale),
-    }));
-
-    const appliedRates = [...appliedRateMap.values()].sort(
-      (a, b) =>
-        a.versionNumber - b.versionNumber ||
-        parseFloat(a.annualEntitlementDays) - parseFloat(b.annualEntitlementDays),
-    );
-
-    const warnings: string[] = [
-      'Simulación: el motor de devengamiento está desactivado y no se persisten saldos (pendiente #2).',
-      'Sin redondeo definitivo: los importes se muestran con precisión decimal exacta hasta 10 posiciones; la política de redondeo está pendiente (#2).',
-      'Advertencia matemática de las tasas propuestas: 0.0835 × 240 = 20.04 días (no equivale exactamente a 20 días) y 0.0625 × 261 días L–V = 16.3125 días (supera la referencia de 15 días); pendiente #2.',
-    ];
-    if (appliedRates.some((rate) => rate.dailyRate === '0.0835')) {
-      warnings.push(
-        'La tasa propuesta 0.0835 para 20 días produce 0.0835 × 240 = 20.04 días en 240 días laborables (no equivale exactamente a 20; pendiente #2).',
-      );
-    }
-    if (appliedRates.some((rate) => rate.dailyRate === '0.0625')) {
-      warnings.push(
-        'La tasa propuesta 0.0625 × 261 días L–V = 16.3125 días, superior a los 15 días de referencia; el tope anual está pendiente (#2).',
-      );
-    }
-    if (unqualifiedWeekdays > 0) {
-      warnings.push(
-        `${unqualifiedWeekdays} día(s) L–V no devengaron por antigüedad menor a 1 año o ausencia de tramo (pendiente #11/#2).`,
-      );
-    }
-    if (missingRateWeekdays > 0) {
-      warnings.push(
-        `${missingRateWeekdays} día(s) L–V no devengaron porque la versión de tasas no contiene una tasa para el tramo de derecho aplicable.`,
-      );
-    }
-    if (holidaysUsed.some((holiday) => !holiday.isOfficial)) {
-      warnings.push(
-        'La simulación incluyó feriados registrados como no oficiales; RR. HH. debe cargar la lista oficial.',
-      );
-    }
-
-    return {
-      simulationOnly: true,
-      engineEnabled: false,
-      recognizedSeniorityDate,
-      fromDate,
-      toDate,
-      versionMode: fixedVersion ? 'FIXED_VERSION' : 'LATEST_EFFECTIVE',
-      totalCalendarDays: dates.length,
-      totalWeekdays,
-      totalHolidayWeekdays,
-      totalBusinessDays,
-      accruedWeekdaysOnly: formatScaled(accruedWeekdaysOnly, rateScale),
-      accruedExcludingHolidays: formatScaled(accruedExcludingHolidays, rateScale),
-      months,
-      holidaysUsed,
-      appliedRates,
-      warnings,
-    };
-  }
 }

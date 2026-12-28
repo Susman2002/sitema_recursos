@@ -254,7 +254,7 @@ function prepareConfig(input: {
       breakMinutes: null,
       classMinutes: null,
       replacementMinutes: null,
-      markToleranceMinutes: null,
+      markToleranceMinutes: input.markToleranceMinutes ?? 5,
       segments,
     };
   }
@@ -293,7 +293,7 @@ function prepareConfig(input: {
       breakMinutes,
       classMinutes: null,
       replacementMinutes: null,
-      markToleranceMinutes: null,
+      markToleranceMinutes: input.markToleranceMinutes ?? 5,
       segments,
     };
   }
@@ -316,7 +316,7 @@ function prepareConfig(input: {
       breakMinutes: null,
       classMinutes: null,
       replacementMinutes: null,
-      markToleranceMinutes: null,
+      markToleranceMinutes: input.markToleranceMinutes ?? 5,
       segments,
     };
   }

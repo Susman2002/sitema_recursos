@@ -2,7 +2,6 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import type {
   AccrualRulesOverview,
-  AccrualSimulation,
   CreateAccrualVersionRequest,
   CreateEntitlementVersionRequest,
   EntitlementEvaluation,
@@ -19,7 +18,7 @@ import { ApiClient } from '../../core/api-client';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 
-type ParametersTab = 'entitlements' | 'accrual' | 'simulator';
+type ParametersTab = 'entitlements' | 'accrual';
 
 interface RangeForm {
   minYears: number | null;
@@ -49,13 +48,6 @@ interface AccrualForm {
 interface EvaluationForm {
   recognizedSeniorityDate: string;
   asOfDate: string;
-}
-
-interface SimulationForm {
-  recognizedSeniorityDate: string;
-  fromDate: string;
-  toDate: string;
-  versionId: string;
 }
 
 function todayIso(): string {
@@ -107,16 +99,6 @@ export class ParametersPage implements OnInit {
   protected readonly evaluationError = signal<string | null>(null);
   protected readonly evaluationLoading = signal(false);
   protected evaluationForm: EvaluationForm = { recognizedSeniorityDate: '', asOfDate: todayIso() };
-
-  protected readonly simulation = signal<AccrualSimulation | null>(null);
-  protected readonly simulationError = signal<string | null>(null);
-  protected readonly simulationLoading = signal(false);
-  protected simulationForm: SimulationForm = {
-    recognizedSeniorityDate: '',
-    fromDate: '',
-    toDate: '',
-    versionId: '',
-  };
 
   protected readonly entitlementDialogVisible = signal(false);
   protected readonly entitlementFormError = signal<string | null>(null);
@@ -368,35 +350,4 @@ export class ParametersPage implements OnInit {
       });
   }
 
-  protected simulate(): void {
-    if (this.simulationLoading()) {
-      return;
-    }
-    const { recognizedSeniorityDate, fromDate, toDate, versionId } = this.simulationForm;
-    if (!recognizedSeniorityDate || !fromDate || !toDate) {
-      this.simulationError.set('Complete la antigüedad reconocida y el rango de simulación.');
-      return;
-    }
-    this.simulationLoading.set(true);
-    this.simulationError.set(null);
-    this.api
-      .post<AccrualSimulation>('/vacation-rules/accrual/simulate', {
-        recognizedSeniorityDate,
-        fromDate,
-        toDate,
-        versionId: versionId || undefined,
-      })
-      .subscribe({
-        next: (result) => {
-          this.simulation.set(result);
-          this.simulationLoading.set(false);
-        },
-        error: (error: unknown) => {
-          this.simulationLoading.set(false);
-          this.simulationError.set(
-            apiErrorMessage(error, 'No se pudo ejecutar la simulación de devengamiento.'),
-          );
-        },
-      });
-  }
 }

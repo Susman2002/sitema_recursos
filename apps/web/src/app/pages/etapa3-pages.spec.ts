@@ -134,23 +134,7 @@ describe('Páginas de Etapa 3', () => {
         .flush({ year: new Date().getFullYear(), imports: [], balances: [] });
       httpMock
         .expectOne((request) => request.url.startsWith('/api/initial-balances/reconciliation?'))
-        .flush({
-          year: new Date().getFullYear(),
-          format: 'TECHNICAL_PROVISIONAL_V1',
-          formatPending: true,
-          planillaTotalBalanceDays: '0',
-          planillaTotalCarriedOverDays: '0',
-          ledgerTotalDays: '0',
-          ledgerCarriedOverDays: '0',
-          ledgerNewDays: '0',
-          differenceDays: '0',
-          reconciled: true,
-          importCount: 0,
-          balanceCount: 0,
-          imports: [],
-          rows: [],
-          warnings: ['Formato técnico provisional (#10).'],
-        });
+        .flush(reconciliationFixture(new Date().getFullYear()));
       await fixture.whenStable();
       fixture.detectChanges();
       const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
@@ -163,4 +147,185 @@ describe('Páginas de Etapa 3', () => {
       httpMock.verify();
     }
   });
+
+  it('Saldos iniciales descarga plantillas y carga archivos Excel/CSV con confirmación', async () => {
+    const year = new Date().getFullYear();
+    const { fixture, httpMock } = await setup(InitialBalancesPage, [
+      'initial-balances.read',
+      'initial-balances.write',
+    ]);
+    try {
+      httpMock
+        .expectOne((request) => request.url.startsWith('/api/initial-balances?'))
+        .flush({ year, imports: [], balances: [] });
+      httpMock
+        .expectOne((request) => request.url.startsWith('/api/initial-balances/reconciliation?'))
+        .flush(reconciliationFixture(year));
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect((fixture.nativeElement as HTMLElement).textContent ?? '').toContain(
+        'Nueva importación',
+      );
+
+      const component = fixture.componentInstance as unknown as {
+        form: {
+          year: number | null;
+          sourceReference: string;
+          authorizationReference: string;
+          notes: string;
+        };
+        openImport(): void;
+        downloadTemplate(format: 'xlsx' | 'csv'): void;
+        onFileSelected(event: Event): void;
+        runPreview(): void;
+        commit(): void;
+        formError: () => string | null;
+        preview: () => { valid: boolean } | null;
+        success: () => string | null;
+      };
+
+      component.downloadTemplate('xlsx');
+      const templateXlsx = httpMock.expectOne('/api/initial-balances/template?format=xlsx');
+      expect(templateXlsx.request.method).toBe('GET');
+      templateXlsx.flush(
+        new Blob(['xlsx'], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        }),
+      );
+      component.downloadTemplate('csv');
+      const templateCsv = httpMock.expectOne('/api/initial-balances/template?format=csv');
+      templateCsv.flush(new Blob(['csv'], { type: 'text/csv' }));
+
+      component.openImport();
+      fixture.detectChanges();
+      const badFile = new File(['x'], 'saldos.xls', { type: 'application/vnd.ms-excel' });
+      component.onFileSelected({
+        target: { files: [badFile], value: 'C:\\fakepath\\saldos.xls' },
+      } as unknown as Event);
+      expect(component.formError()).toContain('Excel (.xlsx) o CSV (.csv)');
+
+      const file = new File(
+        ['institutionalId,balanceDays,carriedOverDays,evidenceReference\nSIS-001,15,5,ACTA-1\n'],
+        'saldos.csv',
+        { type: 'text/csv' },
+      );
+      component.onFileSelected({
+        target: { files: [file], value: 'C:\\fakepath\\saldos.csv' },
+      } as unknown as Event);
+      expect(component.form.sourceReference).toBe('saldos.csv');
+      fixture.detectChanges();
+      component.runPreview();
+      const previewRequest = httpMock.expectOne((request) =>
+        request.url.startsWith('/api/initial-balances/file/preview?'),
+      );
+      expect(previewRequest.request.method).toBe('POST');
+      const previewUrl = new URL(previewRequest.request.url, 'http://localhost');
+      expect(previewUrl.searchParams.get('year')).toBe(String(year));
+      expect(previewUrl.searchParams.get('sourceReference')).toBe('saldos.csv');
+      expect(previewUrl.searchParams.get('filename')).toBe('saldos.csv');
+      expect(previewRequest.request.headers.get('Content-Type')).toBe('text/csv');
+      previewRequest.flush({
+        format: 'TECHNICAL_PROVISIONAL_V1',
+        formatPending: true,
+        year,
+        sourceReference: 'saldos.csv',
+        authorizationReferencePresent: false,
+        valid: true,
+        rowCount: 1,
+        validRowCount: 1,
+        totalBalanceDays: '15',
+        totalCarriedOverDays: '5',
+        computedNewDays: '10',
+        errors: [],
+        rows: [
+          {
+            rowIndex: 0,
+            institutionalId: 'SIS-001',
+            employeeId: 'emp-1',
+            employeeName: 'Funcionario Prueba',
+            employmentStatus: 'ACTIVO',
+            departmentCode: 'COD-1',
+            departmentName: 'Unidad Prueba',
+            reportedDepartmentCode: 'COD-1',
+            reportedDepartmentName: 'Unidad Prueba',
+            balanceDays: '15',
+            carriedOverDays: '5',
+            evidenceReference: 'ACTA-1',
+            notes: null,
+            valid: true,
+          },
+        ],
+        warnings: ['Formato técnico provisional (#10).'],
+      });
+      expect(component.preview()?.valid).toBe(true);
+
+      component.form.authorizationReference = 'AUT-001';
+      component.commit();
+      const commitRequest = httpMock.expectOne((request) =>
+        request.url.startsWith('/api/initial-balances/file/commit?'),
+      );
+      const commitUrl = new URL(commitRequest.request.url, 'http://localhost');
+      expect(commitUrl.searchParams.get('authorizationReference')).toBe('AUT-001');
+      expect(commitUrl.searchParams.get('filename')).toBe('saldos.csv');
+      expect(commitRequest.request.headers.get('Content-Type')).toBe('text/csv');
+      commitRequest.flush({
+        id: 'imp-1',
+        year,
+        format: 'TECHNICAL_PROVISIONAL_V1',
+        sourceReference: 'saldos.csv',
+        authorizationReference: 'AUT-001',
+        rowCount: 1,
+        totalBalanceDays: '15',
+        totalCarriedOverDays: '5',
+        importedBy: 'user-1',
+        importedByName: 'Usuario Pruebas',
+        importedAt: `${year}-01-15T10:00:00.000Z`,
+        rows: [
+          {
+            id: 'bal-1',
+            importId: 'imp-1',
+            employeeId: 'emp-1',
+            institutionalId: 'SIS-001',
+            employeeName: 'Funcionario Prueba',
+            year,
+            balanceDays: '15',
+            carriedOverDays: '5',
+            evidenceReference: 'ACTA-1',
+            notes: null,
+            createdAt: `${year}-01-15T10:00:00.000Z`,
+          },
+        ],
+      });
+      expect(component.success()).toContain('Importación confirmada');
+      httpMock
+        .expectOne((request) => request.url.startsWith('/api/initial-balances?'))
+        .flush({ year, imports: [], balances: [] });
+      httpMock
+        .expectOne((request) => request.url.startsWith('/api/initial-balances/reconciliation?'))
+        .flush(reconciliationFixture(year));
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
 });
+
+function reconciliationFixture(year: number) {
+  return {
+    year,
+    format: 'TECHNICAL_PROVISIONAL_V1',
+    formatPending: true,
+    planillaTotalBalanceDays: '0',
+    planillaTotalCarriedOverDays: '0',
+    ledgerTotalDays: '0',
+    ledgerCarriedOverDays: '0',
+    ledgerNewDays: '0',
+    differenceDays: '0',
+    reconciled: true,
+    importCount: 0,
+    balanceCount: 0,
+    imports: [],
+    rows: [],
+    warnings: ['Formato técnico provisional (#10).'],
+  };
+}

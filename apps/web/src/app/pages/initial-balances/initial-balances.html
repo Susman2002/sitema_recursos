@@ -238,11 +238,34 @@
   >
     <form class="form-grid" (ngSubmit)="runPreview()">
       <p class="muted">
-        Formato técnico provisional (#10): arreglo JSON de filas con
-        <code>institutionalId</code>, <code>balanceDays</code>,
-        <code>carriedOverDays</code> y <code>evidenceReference</code>. Saldo y arrastre usan
-        decimales; el arrastre no puede superar el saldo total.
+        Formato técnico provisional (#10). Descargue la plantilla y complete una fila por
+        funcionario. Columnas obligatorias: <code>institutionalId</code>,
+        <code>balanceDays</code>, <code>carriedOverDays</code> y
+        <code>evidenceReference</code>. Columnas opcionales: <code>notes</code>,
+        <code>departmentCode</code> y <code>departmentName</code>; si informa la unidad
+        institucional, debe coincidir con la unidad del funcionario. Se acepta Excel
+        (<code>.xlsx</code>) o CSV hasta 5 MB y 2000 filas. Saldo y arrastre usan decimales; el
+        arrastre no puede superar el saldo total. La plantilla Excel incluye una hoja informativa
+        de dos horas administrativas (2 h al mes, no acumulables).
       </p>
+      <div class="actions">
+        <p-button
+          label="Descargar plantilla Excel (.xlsx)"
+          icon="pi pi-download"
+          severity="secondary"
+          [loading]="downloadingTemplate() === 'xlsx'"
+          [disabled]="downloadingTemplate() !== null"
+          (onClick)="downloadTemplate('xlsx')"
+        />
+        <p-button
+          label="Descargar plantilla CSV"
+          icon="pi pi-download"
+          severity="secondary"
+          [loading]="downloadingTemplate() === 'csv'"
+          [disabled]="downloadingTemplate() !== null"
+          (onClick)="downloadTemplate('csv')"
+        />
+      </div>
       <div class="form-row">
         <div class="field">
           <label for="import-year">Gestión</label>
@@ -288,14 +311,18 @@
         />
       </div>
       <div class="field">
-        <label for="import-rows">Filas JSON</label>
-        <textarea
-          id="import-rows"
-          name="importRows"
-          rows="8"
-          [(ngModel)]="form.rowsText"
-          aria-label="Filas JSON de saldos iniciales"
-        ></textarea>
+        <label for="import-file">Planilla de saldos (.xlsx o .csv)</label>
+        <input
+          id="import-file"
+          name="importFile"
+          type="file"
+          accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"
+          (change)="onFileSelected($event)"
+          aria-label="Archivo Excel o CSV de saldos iniciales"
+        />
+        @if (selectedFile(); as file) {
+          <span class="muted">Archivo seleccionado: {{ file.name }}</span>
+        }
       </div>
 
       @if (formError(); as message) {
@@ -307,6 +334,7 @@
           label="Previsualizar"
           icon="pi pi-eye"
           [loading]="previewing()"
+          [disabled]="previewing() || committing()"
           (onClick)="runPreview()"
         />
         <p-button
@@ -314,7 +342,7 @@
           icon="pi pi-check"
           severity="success"
           [loading]="committing()"
-          [disabled]="preview()?.valid === false"
+          [disabled]="preview()?.valid !== true || previewing() || committing()"
           (onClick)="commit()"
         />
         <p-button
@@ -391,6 +419,7 @@
               <th>Fila</th>
               <th>Identificador</th>
               <th>Funcionario</th>
+              <th>Unidad del funcionario</th>
               <th>Saldo</th>
               <th>Arrastre</th>
               <th>Evidencia</th>
@@ -403,6 +432,19 @@
                 <td>{{ row.rowIndex + 1 }}</td>
                 <td>{{ row.institutionalId }}</td>
                 <td>{{ row.employeeName ?? 'No encontrado' }}</td>
+                <td>
+                  {{ row.departmentCode ?? '—' }}
+                  @if (row.departmentName) {
+                    · {{ row.departmentName }}
+                  }
+                  @if (row.reportedDepartmentCode || row.reportedDepartmentName) {
+                    <br />
+                    <span class="muted">
+                      Informada:
+                      {{ row.reportedDepartmentCode ?? '—' }} · {{ row.reportedDepartmentName ?? '—' }}
+                    </span>
+                  }
+                </td>
                 <td>{{ row.balanceDays ?? '—' }}</td>
                 <td>{{ row.carriedOverDays ?? '—' }}</td>
                 <td>{{ row.evidenceReference ?? '—' }}</td>

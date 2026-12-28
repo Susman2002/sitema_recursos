@@ -5,6 +5,7 @@ import type {
   CreateVacationRequestInput,
   TwoHoursDayMoment,
   UpdateVacationRequestInput,
+  VacationBalanceSummary,
   VacationDayPortion,
   VacationRequest,
   VacationRequestActiveBlock,
@@ -12,13 +13,14 @@ import type {
   VacationRequestPreview,
   VacationRequestRules,
   VacationRequestType,
+  VacationRequestUsage,
 } from '@rrhh/contracts';
 import {
   TWO_HOURS_ALLOWED_MINUTES,
   VACATION_DAY_PORTIONS,
   VACATION_REQUEST_TYPES,
 } from '@rrhh/contracts';
-import { forkJoin, of, switchMap } from 'rxjs';
+import { catchError, forkJoin, of, switchMap } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogModule } from 'primeng/dialog';
@@ -26,10 +28,8 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
-import {
-  VacationRequestsApi,
-  triggerBlobDownload,
-} from '../../core/vacation-requests.api';
+import { triggerBlobDownload } from '../../core/download';
+import { VacationRequestsApi } from '../../core/vacation-requests.api';
 import {
   REQUEST_ATTACHMENT_MAX_BYTES,
   formatFileSize,
@@ -40,6 +40,7 @@ import {
   DAY_PORTION_LABELS,
   VACATION_REQUEST_STATUS_LABELS,
   VACATION_TYPE_LABELS,
+  formatMinutesLabel,
 } from './request-labels';
 
 type RequestFormGroup = FormGroup<{
@@ -101,17 +102,22 @@ export class RequestFormPage implements OnInit {
   protected readonly momentLabels = DAY_MOMENT_LABELS;
   protected readonly maxAttachmentBytes = REQUEST_ATTACHMENT_MAX_BYTES;
   protected readonly formatFileSize = formatFileSize;
+  protected readonly formatMinutes = formatMinutesLabel;
 
   protected readonly form: RequestFormGroup = this.buildForm();
   protected readonly vacationType = signal<VacationRequestType>('PERMISO_CON_GOCE');
   protected readonly portion = signal<VacationDayPortion>('DIA_COMPLETO');
   protected readonly dayMoment = signal<TwoHoursDayMoment>('INICIO_JORNADA');
+  protected readonly startDate = signal('');
+  protected readonly minutes = signal(60);
   protected readonly legacyMode = signal(false);
   protected readonly requestId = signal<string | null>(null);
   protected readonly loadedRequest = signal<VacationRequest | null>(null);
   protected readonly editing = computed(() => this.requestId() !== null);
   protected readonly attachments = signal<VacationRequestAttachment[]>([]);
   protected readonly rules = signal<VacationRequestRules | null>(null);
+  protected readonly balance = signal<VacationBalanceSummary | null>(null);
+  protected readonly usage = signal<VacationRequestUsage | null>(null);
   protected readonly activeBlocks = signal<VacationRequestActiveBlock[]>([]);
   protected readonly selectedFile = signal<File | null>(null);
   protected readonly preview = signal<VacationRequestPreview | null>(null);
@@ -182,9 +188,16 @@ export class RequestFormPage implements OnInit {
       this.preview.set(null);
     });
     this.form.valueChanges.subscribe(() => {
+      this.syncBalanceInputs();
       this.preview.set(null);
       this.formError.set(null);
     });
+  }
+
+  private syncBalanceInputs(): void {
+    const value = this.form.getRawValue();
+    this.startDate.set(value.startDate);
+    this.minutes.set(Number(value.minutes));
   }
 
   private setVacationType(type: VacationRequestType): void {
@@ -206,13 +219,26 @@ export class RequestFormPage implements OnInit {
 
   private loadContext(): void {
     const own = this.auth.user()?.employeeId ?? null;
+    const year = currentYear();
     forkJoin({
       rules: this.api.getRules(),
       activeBlocks: own ? this.api.getActiveBlocks(own) : of([]),
+      balance: own
+        ? this.api
+            .getBalanceSummary(own, year)
+            .pipe(catchError(() => of(null)))
+        : of(null),
+      usage: own
+        ? this.api
+            .getUsage({ employeeId: own, year })
+            .pipe(catchError(() => of(null)))
+        : of(null),
     }).subscribe({
-      next: ({ rules, activeBlocks }) => {
+      next: ({ rules, activeBlocks, balance, usage }) => {
         this.rules.set(rules);
         this.activeBlocks.set(activeBlocks);
+        this.balance.set(balance);
+        this.usage.set(usage);
       },
       error: (error: unknown) => {
         this.error.set(apiErrorMessage(error, 'No se pudieron cargar las reglas de boletas.'));
@@ -253,6 +279,8 @@ export class RequestFormPage implements OnInit {
             },
             { emitEvent: false },
           );
+          this.startDate.set('');
+          this.minutes.set(60);
         } else {
           this.form.patchValue(
             {
@@ -269,6 +297,8 @@ export class RequestFormPage implements OnInit {
           );
           this.portion.set(request.portion ?? 'DIA_COMPLETO');
           this.dayMoment.set(request.dayMoment ?? 'INICIO_JORNADA');
+          this.startDate.set(request.startDate ?? '');
+          this.minutes.set(request.minutes ?? 60);
         }
         this.loading.set(false);
       },
@@ -522,6 +552,73 @@ export class RequestFormPage implements OnInit {
     });
   }
 
+  private balanceErrorFor(
+    type: VacationRequestType,
+    year: number,
+    startDate: string | null,
+    minutes: number | null,
+  ): string | null {
+    const summary = this.balance();
+    const current = this.usage();
+    if (
+      type === 'PERMISO_CON_GOCE' &&
+      current &&
+      year === current.year &&
+      Number(current.permitAvailableDays) <= 0
+    ) {
+      return `No tiene días disponibles de permiso con goce de haberes en la gestión ${current.year}.`;
+    }
+    if (
+      type === 'DOS_HORAS_ADMINISTRATIVAS' &&
+      current &&
+      startDate &&
+      startDate.slice(0, 7) === current.month
+    ) {
+      const requested = minutes ?? 0;
+      if (requested > current.twoHoursAvailableMinutes) {
+        return `No tiene cupo suficiente de dos horas administrativas en ${current.month}: disponible ${formatMinutesLabel(current.twoHoursAvailableMinutes)}, solicitado ${requested} min.`;
+      }
+    }
+    if (isVacationType(type)) {
+      if (summary && year === summary.year && Number(summary.availableDays) <= 0) {
+        return `No tiene saldo de vacaciones disponible en la gestión ${summary.year}.`;
+      }
+      if (
+        type === 'VACACION_A_CUENTA' &&
+        current &&
+        year === current.year &&
+        Number(current.aCuentaAvailableDays) <= 0
+      ) {
+        return `No tiene cupo anual disponible de vacación a cuenta en la gestión ${current.year}.`;
+      }
+    }
+    return null;
+  }
+
+  protected readonly balanceWarning = computed<string | null>(() => {
+    const type = this.vacationType();
+    if (this.legacyMode()) {
+      return this.balanceErrorFor(type, this.loadedRequest()?.year ?? currentYear(), null, null);
+    }
+    const startDate = this.startDate();
+    const validStart = /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : null;
+    const year = validStart
+      ? Number(validStart.slice(0, 4))
+      : (this.loadedRequest()?.year ?? currentYear());
+    const currentUsage = this.usage();
+    const effectiveStart = validStart ?? (currentUsage ? `${currentUsage.month}-01` : null);
+    return this.balanceErrorFor(type, year, effectiveStart, this.minutes());
+  });
+
+  private balancePrecheck(payload: CreateVacationRequestInput): string | null {
+    return this.balanceErrorFor(
+      payload.vacationType,
+      payload.year,
+      typeof payload.startDate === 'string' ? payload.startDate : null,
+      payload.minutes ?? null,
+    );
+  }
+
   protected openSend(): void {
     if (this.saving() || this.submitting() || this.previewing()) {
       return;
@@ -549,6 +646,11 @@ export class RequestFormPage implements OnInit {
       this.formError.set(
         `Ya existe una boleta activa de ${this.typeLabels[blocking.vacationType]} en estado ${this.statusLabels[blocking.status]}; no se puede enviar otra del mismo tipo hasta su resolución.`,
       );
+      return;
+    }
+    const balanceError = this.balancePrecheck(payload);
+    if (balanceError) {
+      this.formError.set(balanceError);
       return;
     }
     this.previewing.set(true);

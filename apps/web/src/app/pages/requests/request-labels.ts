@@ -49,6 +49,19 @@ export function vacationTypeLabel(type: VacationRequestType): string {
   return VACATION_TYPE_LABELS[type];
 }
 
+export function formatMinutesLabel(minutes: number): string {
+  const safe = Number.isFinite(minutes) ? Math.max(0, Math.round(minutes)) : 0;
+  const hours = Math.floor(safe / 60);
+  const remainder = safe % 60;
+  if (hours === 0) {
+    return `${remainder} min`;
+  }
+  if (remainder === 0) {
+    return `${hours} h`;
+  }
+  return `${hours} h ${remainder} min`;
+}
+
 export function statusLabel(status: VacationRequestStatus): string {
   return VACATION_REQUEST_STATUS_LABELS[status];
 }

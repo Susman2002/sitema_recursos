@@ -477,56 +477,6 @@ export interface AccrualRulesOverview {
   versions: VacationAccrualVersion[];
 }
 
-export interface SimulateAccrualRequest {
-  recognizedSeniorityDate: string;
-  fromDate: string;
-  toDate: string;
-  versionId?: string;
-}
-
-export interface AccrualSimulationMonth {
-  month: string;
-  calendarDays: number;
-  weekdays: number;
-  holidayWeekdays: number;
-  businessDays: number;
-  accruedWeekdaysOnly: string;
-  accruedExcludingHolidays: string;
-}
-
-export interface AccrualAppliedRate {
-  versionId: string;
-  versionNumber: number;
-  effectiveFrom: string;
-  annualEntitlementDays: string;
-  dailyRate: string;
-}
-
-export interface AccrualSimulationHoliday {
-  date: string;
-  name: string;
-  isOfficial: boolean;
-}
-
-export interface AccrualSimulation {
-  simulationOnly: true;
-  engineEnabled: false;
-  recognizedSeniorityDate: string;
-  fromDate: string;
-  toDate: string;
-  versionMode: 'LATEST_EFFECTIVE' | 'FIXED_VERSION';
-  totalCalendarDays: number;
-  totalWeekdays: number;
-  totalHolidayWeekdays: number;
-  totalBusinessDays: number;
-  accruedWeekdaysOnly: string;
-  accruedExcludingHolidays: string;
-  months: AccrualSimulationMonth[];
-  holidaysUsed: AccrualSimulationHoliday[];
-  appliedRates: AccrualAppliedRate[];
-  warnings: string[];
-}
-
 export type HolidayPolicy = 'EXCLUIR' | 'BLOQUEAR';
 
 export const HOLIDAY_POLICIES: readonly HolidayPolicy[] = ['EXCLUIR', 'BLOQUEAR'];
@@ -651,6 +601,16 @@ export interface UpdateCalendarSettingsRequest {
 }
 
 export const INITIAL_BALANCE_FORMAT = 'TECHNICAL_PROVISIONAL_V1' as const;
+export const INITIAL_BALANCE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+export const INITIAL_BALANCE_XLSX_MIME_TYPE =
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' as const;
+export const INITIAL_BALANCE_CSV_MIME_TYPE = 'text/csv' as const;
+export const INITIAL_BALANCE_FILE_MIME_TYPES = [
+  INITIAL_BALANCE_XLSX_MIME_TYPE,
+  INITIAL_BALANCE_CSV_MIME_TYPE,
+  'application/csv',
+  'application/vnd.ms-excel',
+] as const;
 
 export interface InitialBalanceRowInput {
   institutionalId: string;
@@ -658,6 +618,8 @@ export interface InitialBalanceRowInput {
   carriedOverDays: string | number;
   evidenceReference: string;
   notes?: string | null;
+  departmentCode?: string | null;
+  departmentName?: string | null;
 }
 
 export interface InitialBalanceImportRequest {
@@ -682,6 +644,10 @@ export interface InitialBalancePreviewRow {
   employeeId: string | null;
   employeeName: string | null;
   employmentStatus: string | null;
+  departmentCode: string | null;
+  departmentName: string | null;
+  reportedDepartmentCode: string | null;
+  reportedDepartmentName: string | null;
   balanceDays: string | null;
   carriedOverDays: string | null;
   evidenceReference: string | null;
