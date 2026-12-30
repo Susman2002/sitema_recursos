@@ -161,6 +161,16 @@ export async function loadMarkToleranceMinutes(db: Db): Promise<number> {
   return parseMarkToleranceValue(row?.value);
 }
 
+function markCalendarPolicyNote(policy: string | null): string {
+  if (policy === 'EXCLUIR') {
+    return 'EXCLUIR (el feriado no descuenta saldo)';
+  }
+  if (policy === 'BLOQUEAR') {
+    return 'BLOQUEAR (impide rangos con feriados hábiles)';
+  }
+  return 'sin definir (bloquea rangos con feriados hábiles)';
+}
+
 export async function loadVacationRequestRules(db: Db): Promise<VacationRequestRules> {
   const [markToleranceMinutes, calendarSettings] = await Promise.all([
     loadMarkToleranceMinutes(db),
@@ -185,7 +195,7 @@ export async function loadVacationRequestRules(db: Db): Promise<VacationRequestR
       'Con menos de 24 horas de anticipación, las dos horas administrativas se registran como EMERGENCIA con justificación obligatoria.',
       'La vacación a cuenta requiere al menos 24 horas de anticipación y máximo 5 días por gestión.',
       'El medio día para horario estudiantil/docencia permanece bloqueado hasta confirmación de RR. HH. (pendiente #6).',
-      'Si el parámetro de feriado dentro de vacaciones es NULL, los rangos con feriados hábiles se bloquean (pendiente #1).',
+      `Política de feriado dentro de vacaciones: ${markCalendarPolicyNote(calendarSettings.holidayInVacationRangePolicy)}.`,
     ],
   };
 }

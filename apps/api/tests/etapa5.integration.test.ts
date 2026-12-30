@@ -288,11 +288,13 @@ test(
       let funcToken = '';
       let func2Token = '';
       let funcDocToken = '';
+      let funcEventualToken = '';
       let supEmployeeId = '';
       let sup2EmployeeId = '';
       let empId = '';
       let emp2Id = '';
       let empDocId = '';
+      let empEventualId = '';
 
       await t.test('preparación aislada de usuarios, funcionarios, horarios y saldos', async () => {
         const adminLogin = await login(adminUsername, PASSWORD);
@@ -332,6 +334,7 @@ test(
         const func = await createUser('func', 'FUNCIONARIO');
         const func2 = await createUser('func2', 'FUNCIONARIO');
         const funcDoc = await createUser('funcdoc', 'FUNCIONARIO');
+        const funcEventual = await createUser('funcev', 'FUNCIONARIO');
 
         rrhhToken = rrhh.token;
         approverToken = approver.token;
@@ -339,6 +342,7 @@ test(
         funcToken = func.token;
         func2Token = func2.token;
         funcDocToken = funcDoc.token;
+        funcEventualToken = funcEventual.token;
 
         assert.ok(func.permissions.includes('vacation-requests.write'));
         assert.ok(func.permissions.includes('vacation-balances.read'));
@@ -353,13 +357,16 @@ test(
           label: string,
           userId: string | null,
           institutional: string,
+          relation: 'ITEM' | 'EVENTUAL' = 'ITEM',
         ) => {
           const inserted = await activePool.query<{ id: string }>(
             `INSERT INTO employees (
-               user_id, institutional_id, first_name, last_name, email, department_id,
-               position, hire_date, recognized_seniority_date, created_by
+               user_id, institutional_id, ci, first_name, last_name, email, department_id,
+               position, hire_date, recognized_seniority_date, created_by,
+               labor_relation_type, item_number, eventual_months
              )
-             VALUES ($1, $2, $3, $4, $5, $6, 'Analista', '2018-01-01', '2018-01-01', $7)
+             VALUES ($1, $2, '70000001', $3, $4, $5, $6, 'Analista', '2018-01-01', '2018-01-01', $7,
+                     $8, $9, $10)
              RETURNING id`,
             [
               userId,
@@ -369,6 +376,9 @@ test(
               `${key}.${label}@etapa5.agemed.test`,
               departmentId,
               adminId,
+              relation,
+              relation === 'ITEM' ? 10 : null,
+              relation === 'EVENTUAL' ? 6 : null,
             ],
           );
           const id = must(inserted.rows[0], `No se creó el funcionario ${label}`).id;
@@ -381,6 +391,12 @@ test(
         empId = await createEmployee('emp', func.id, 'EMP');
         emp2Id = await createEmployee('emp2', func2.id, 'EMP2');
         empDocId = await createEmployee('empdoc', funcDoc.id, 'DOC');
+        empEventualId = await createEmployee(
+          'empev',
+          funcEventual.id,
+          'EMPEV',
+          'EVENTUAL',
+        );
 
         await activePool.query(
           `INSERT INTO employee_supervisors (employee_id, supervisor_id, valid_from, created_by)
@@ -471,8 +487,8 @@ test(
           'image/jpeg',
         ]);
         assert.deepEqual(rules.body.halfDayPendingScheduleTypes, ['ESTUDIANTIL_DOCENCIA']);
-        assert.equal(rules.body.holidayInVacationRangePolicy, null);
-        assert.ok(rules.body.notes.some((note) => note.includes('pendiente #1')));
+        assert.equal(rules.body.holidayInVacationRangePolicy, 'EXCLUIR');
+        assert.ok(rules.body.notes.some((note) => note.includes('EXCLUIR')));
 
         const usage = await request<VacationRequestUsage>(
           'GET',
@@ -555,7 +571,18 @@ test(
         assert.equal(permit.body.attachmentRequired, true);
         assert.equal(permit.body.justificationRequired, false);
         assert.equal(permit.body.markToleranceMinutes, 5);
-        assert.equal(permit.body.holidayPolicy, null);
+        assert.equal(permit.body.holidayPolicy, 'EXCLUIR');
+        assert.equal(permit.body.employeeId, empId);
+        assert.equal(permit.body.institutionalId, `E5-${suffix}-EMP`);
+        assert.equal(permit.body.ci, '70000001');
+        assert.equal(permit.body.employeeName, `emp ${suffix}`);
+        assert.equal(permit.body.departmentName, `Unidad de pruebas Etapa 5 ${suffix}`);
+        assert.equal(permit.body.position, 'Analista');
+        assert.equal(permit.body.laborRelationType, 'ITEM');
+        assert.equal(permit.body.itemNumber, 10);
+        assert.equal(permit.body.eventualMonths, null);
+        assert.equal(permit.body.contractRelationType, null);
+        assert.equal(permit.body.justification, null);
 
         const weekendPermit = await preview(funcToken, {
           vacationType: 'PERMISO_CON_GOCE',
@@ -764,13 +791,15 @@ test(
             startDate: holidayRangeStart,
             endDate: holidayRangeEnd,
             portion: 'DIA_COMPLETO',
-            justification: 'Rango con feriado sin política definida',
+            justification: 'Rango con feriado intermedio excluido del saldo',
           });
           assert.equal(holidayRange.status, 200);
-          assert.ok(
-            holidayRange.body.errors.some((issue) => issue.code === 'HOLIDAY_POLICY_UNDEFINED'),
-          );
-          assert.equal(holidayRange.body.holidayPolicy, null);
+          assert.equal(holidayRange.body.valid, true);
+          assert.equal(holidayRange.body.computedDays, '4');
+          assert.equal(holidayRange.body.holidayPolicy, 'EXCLUIR');
+          assert.equal(holidayRange.body.holidayPolicyApplied, 'EXCLUIR');
+          assert.equal(holidayRange.body.holidaysInRange.length, 1);
+          assert.equal(holidayRange.body.holidaysInRange[0]?.date, holidayDate);
 
           const holidayPermit = await preview(funcToken, {
             vacationType: 'PERMISO_CON_GOCE',
@@ -797,6 +826,76 @@ test(
         assert.ok(
           yearMismatch.body.errors.some((issue) => issue.code === 'REQUEST_YEAR_MISMATCH'),
         );
+      });
+
+      await t.test('relación laboral Eventual bloquea dos horas administrativas', async () => {
+        const eventualPermit = await preview(funcEventualToken, {
+          vacationType: 'PERMISO_CON_GOCE',
+          year: testYear,
+          startDate: normalDate,
+          endDate: normalDate,
+          portion: 'DIA_COMPLETO',
+        });
+        assert.equal(eventualPermit.status, 200);
+        assert.equal(eventualPermit.body.valid, true);
+        assert.equal(eventualPermit.body.employeeId, empEventualId);
+        assert.equal(eventualPermit.body.laborRelationType, 'EVENTUAL');
+        assert.equal(eventualPermit.body.itemNumber, null);
+        assert.equal(eventualPermit.body.eventualMonths, 6);
+
+        const eventualTwoHoursPreview = await preview(funcEventualToken, {
+          vacationType: 'DOS_HORAS_ADMINISTRATIVAS',
+          year: testYear,
+          startDate: normalDate,
+          endDate: normalDate,
+          minutes: 60,
+          dayMoment: 'INICIO_JORNADA',
+          firstMarkTime: '08:00',
+        });
+        assert.equal(eventualTwoHoursPreview.status, 200);
+        assert.equal(eventualTwoHoursPreview.body.valid, false);
+        assert.ok(
+          eventualTwoHoursPreview.body.errors.some(
+            (issue) => issue.code === 'EVENTUAL_CANNOT_REQUEST_TWO_HOURS',
+          ),
+        );
+
+        const eventualTwoHoursCreate = await request<ErrorBody>(
+          'POST',
+          '/api/vacation-requests',
+          {
+            token: funcEventualToken,
+            body: {
+              vacationType: 'DOS_HORAS_ADMINISTRATIVAS',
+              year: testYear,
+              startDate: normalDate,
+              endDate: normalDate,
+              minutes: 60,
+              dayMoment: 'INICIO_JORNADA',
+              firstMarkTime: '08:00',
+            },
+          },
+        );
+        assert.equal(eventualTwoHoursCreate.status, 422);
+        assert.equal(errorCode(eventualTwoHoursCreate.body), 'EVENTUAL_CANNOT_REQUEST_TWO_HOURS');
+
+        const eventualPermitCreate = await request<VacationRequest>(
+          'POST',
+          '/api/vacation-requests',
+          {
+            token: funcEventualToken,
+            body: {
+              vacationType: 'PERMISO_CON_GOCE',
+              year: testYear,
+              startDate: normalDate,
+              endDate: normalDate,
+              portion: 'DIA_COMPLETO',
+            },
+          },
+        );
+        assert.equal(eventualPermitCreate.status, 201);
+        assert.equal(eventualPermitCreate.body.laborRelationType, 'EVENTUAL');
+        assert.equal(eventualPermitCreate.body.eventualMonths, 6);
       });
 
       let permitRequestId = '';

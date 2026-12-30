@@ -87,6 +87,7 @@ erDiagram
         uuid id PK
         uuid user_id FK_UK
         text institutional_id UK
+        text ci
         text first_name
         text last_name
         text email
@@ -182,7 +183,8 @@ erDiagram
 | `departments` | `created_at`, `updated_at` | `TIMESTAMPTZ` | Instantes de alta y modificación |
 | `employees` | `id` | `UUID` | PK |
 | `employees` | `user_id` | `UUID` | Único, FK a `users(id)` `ON DELETE SET NULL`; vínculo opcional con usuario |
-| `employees` | `institutional_id` | `TEXT` | Único; identificador institucional normalizado a mayúsculas (máx. 50) |
+| `employees` | `institutional_id` | `TEXT` | Único; identificador institucional/de acceso normalizado a mayúsculas (máx. 50); **no es el CI** |
+| `employees` | `ci` | `TEXT` | Agregado por `0012_ci_funcionario.sql`; opcional en BD para registros legados, obligatorio en la API al crear; `CHECK` `employees_ci_format_check`: si no es `NULL`, 6 a 10 caracteres y patrón `^[0-9]+[A-Z]*$` (dígitos con letras opcionales solo al final, nunca al inicio); normalizado a mayúsculas |
 | `employees` | `first_name`, `last_name` | `TEXT` | Obligatorios (máx. 100); la API solo acepta letras y espacios |
 | `employees` | `email`, `phone` | `TEXT` | Opcionales; email con formato válido; teléfono solo dígitos, máx. 8 |
 | `employees` | `department_id` | `UUID` | FK a `departments(id)` `ON DELETE RESTRICT`; índice |

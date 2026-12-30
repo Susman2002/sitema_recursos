@@ -79,6 +79,21 @@ export function optionalPhone(value: unknown, field = 'phone'): string | null | 
   return phone;
 }
 
+const CI_PATTERN = /^\d+[A-Z]*$/;
+
+export function requiredCi(value: unknown, field = 'ci'): string {
+  if (typeof value !== 'string') {
+    throw badRequest(`El campo ${field} es obligatorio y debe ser texto`);
+  }
+  const ci = value.trim().toUpperCase();
+  if (ci.length < 6 || ci.length > 10 || !CI_PATTERN.test(ci)) {
+    throw badRequest(
+      `El campo ${field} debe tener entre 6 y 10 caracteres, solo números y letras al final (nunca al inicio)`,
+    );
+  }
+  return ci;
+}
+
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,49}$/;
 
 export function requiredUsername(value: unknown, field = 'username'): string {

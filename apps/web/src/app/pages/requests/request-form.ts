@@ -3,6 +3,7 @@ import { FormBuilder, ReactiveFormsModule, type FormControl, type FormGroup } fr
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import type {
   CreateVacationRequestInput,
+  Employee,
   TwoHoursDayMoment,
   UpdateVacationRequestInput,
   VacationBalanceSummary,
@@ -26,9 +27,11 @@ import { CardModule } from 'primeng/card';
 import { DialogModule } from 'primeng/dialog';
 import { InputTextModule } from 'primeng/inputtext';
 import { TagModule } from 'primeng/tag';
+import { ApiClient } from '../../core/api-client';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 import { triggerBlobDownload } from '../../core/download';
+import { laborRelationSummary } from '../../core/labor-relation';
 import { VacationRequestsApi } from '../../core/vacation-requests.api';
 import {
   REQUEST_ATTACHMENT_MAX_BYTES,
@@ -83,6 +86,7 @@ function clockPattern(value: string): boolean {
 })
 export class RequestFormPage implements OnInit {
   private readonly api = inject(VacationRequestsApi);
+  private readonly http = inject(ApiClient);
   private readonly fb = inject(FormBuilder);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -103,6 +107,7 @@ export class RequestFormPage implements OnInit {
   protected readonly maxAttachmentBytes = REQUEST_ATTACHMENT_MAX_BYTES;
   protected readonly formatFileSize = formatFileSize;
   protected readonly formatMinutes = formatMinutesLabel;
+  protected readonly laborRelationSummary = laborRelationSummary;
 
   protected readonly form: RequestFormGroup = this.buildForm();
   protected readonly vacationType = signal<VacationRequestType>('PERMISO_CON_GOCE');
@@ -121,6 +126,13 @@ export class RequestFormPage implements OnInit {
   protected readonly activeBlocks = signal<VacationRequestActiveBlock[]>([]);
   protected readonly selectedFile = signal<File | null>(null);
   protected readonly preview = signal<VacationRequestPreview | null>(null);
+  protected readonly employee = signal<Employee | null>(null);
+  protected readonly isEventual = computed(
+    () => this.employee()?.laborRelationType === 'EVENTUAL',
+  );
+  protected readonly twoHoursBlocked = computed(
+    () => this.isEventual() && this.vacationType() === 'DOS_HORAS_ADMINISTRATIVAS',
+  );
 
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
@@ -222,6 +234,9 @@ export class RequestFormPage implements OnInit {
     const year = currentYear();
     forkJoin({
       rules: this.api.getRules(),
+      employee: own
+        ? this.http.get<Employee>('/employees/me').pipe(catchError(() => of(null)))
+        : of(null),
       activeBlocks: own ? this.api.getActiveBlocks(own) : of([]),
       balance: own
         ? this.api
@@ -234,8 +249,9 @@ export class RequestFormPage implements OnInit {
             .pipe(catchError(() => of(null)))
         : of(null),
     }).subscribe({
-      next: ({ rules, activeBlocks, balance, usage }) => {
+      next: ({ rules, employee, activeBlocks, balance, usage }) => {
         this.rules.set(rules);
+        this.employee.set(employee);
         this.activeBlocks.set(activeBlocks);
         this.balance.set(balance);
         this.usage.set(usage);
@@ -347,7 +363,7 @@ export class RequestFormPage implements OnInit {
       case 'PERMISO_CON_GOCE':
         return 'Un solo día hábil, completo o medio día. Máximo 2 días por gestión anual. Requiere documento de respaldo digitalizado (PDF, PNG o JPEG) antes de enviar.';
       case 'DOS_HORAS_ADMINISTRATIVAS':
-        return 'Bloques de 30, 60, 90 o 120 minutos; máximo 120 minutos por mes. Con al menos 24 horas de anticipación la modalidad es NORMAL; con menos, EMERGENCIA con justificación obligatoria.';
+        return 'Bloques de 30, 60, 90 o 120 minutos; máximo 120 minutos por mes. Con al menos 24 horas de anticipación la modalidad es NORMAL; con menos, EMERGENCIA con justificación obligatoria. No disponible para funcionarios con relación laboral Eventual.';
       case 'VACACION_A_CUENTA':
         return 'Medio día o día completo dentro de un rango, con saldo disponible (nunca futuro). Máximo 5 días por gestión y al menos 24 horas de anticipación. Requiere justificación y genera una obligación de reprogramación.';
       case 'VACACION_PROGRAMADA':
@@ -375,6 +391,13 @@ export class RequestFormPage implements OnInit {
     const value = this.form.getRawValue();
     const type = value.vacationType;
     const justification = value.justification.trim();
+
+    if (type === 'DOS_HORAS_ADMINISTRATIVAS' && this.isEventual()) {
+      this.formError.set(
+        'Los funcionarios con relación laboral Eventual no pueden solicitar dos horas administrativas.',
+      );
+      return null;
+    }
 
     if (this.legacyMode()) {
       const days = value.days.trim();

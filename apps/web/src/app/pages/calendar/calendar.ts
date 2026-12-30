@@ -127,7 +127,7 @@ export class CalendarPage implements OnInit {
     if (policy === 'BLOQUEAR') {
       return 'BLOQUEAR (impide rangos con feriado)';
     }
-    return 'Sin definir (pendiente #1)';
+    return 'Sin definir (bloquea rangos con feriados)';
   }
 
   protected loadSettings(): void {

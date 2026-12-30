@@ -9,6 +9,8 @@ import {
   type AutoRejectRunResult,
   type CalendarRangeCheck,
   type CalendarRangeHoliday,
+  type ContractRelationType,
+  type LaborRelationType,
   type ReprogrammingObligationStatus,
   type TwoHoursDayMoment,
   type TwoHoursModality,
@@ -18,6 +20,7 @@ import {
   type VacationRequestActiveBlock,
   type VacationRequestAttachment,
   type VacationRequestAttachmentContent,
+  type VacationRequestEmployeeHeader,
   type VacationRequestHistory,
   type VacationRequestPreview,
   type VacationRequestPreviewIssue,
@@ -87,7 +90,14 @@ interface RequestRow {
   id: string;
   employee_id: string;
   institutional_id: string;
+  ci: string | null;
   employee_name: string;
+  department_name: string;
+  position: string;
+  labor_relation_type: LaborRelationType | null;
+  item_number: number | null;
+  eventual_months: number | null;
+  contract_relation_type: ContractRelationType | null;
   vacation_type: VacationRequestType;
   calendar_year: number;
   days: string | null;
@@ -260,7 +270,14 @@ const REQUEST_SELECT = `
     r.id,
     r.employee_id,
     e.institutional_id,
+    e.ci,
     e.first_name || ' ' || e.last_name AS employee_name,
+    d.name AS department_name,
+    e.position,
+    e.labor_relation_type,
+    e.item_number,
+    e.eventual_months,
+    e.contract_relation_type,
     r.vacation_type,
     r.calendar_year,
     r.days::text AS days,
@@ -289,6 +306,7 @@ const REQUEST_SELECT = `
     r.rrhh_decision_reason
   FROM vacation_requests r
   JOIN employees e ON e.id = r.employee_id
+  JOIN departments d ON d.id = e.department_id
   LEFT JOIN users su ON su.id = r.supervisor_decision_by
   LEFT JOIN users ru ON ru.id = r.rrhh_decision_by
 `;
@@ -506,6 +524,62 @@ async function loadAutoRejectSettings(db: Db): Promise<AutoRejectSettings> {
   return parseAutoRejectSettings(result.rows);
 }
 
+interface EmployeeHeaderRow {
+  institutional_id: string;
+  ci: string | null;
+  employee_name: string;
+  department_name: string;
+  position: string;
+  labor_relation_type: LaborRelationType | null;
+  item_number: number | null;
+  eventual_months: number | null;
+  contract_relation_type: ContractRelationType | null;
+}
+
+function mapEmployeeHeader(
+  employeeId: string,
+  row: EmployeeHeaderRow,
+): VacationRequestEmployeeHeader {
+  return {
+    employeeId,
+    institutionalId: row.institutional_id,
+    ci: row.ci,
+    employeeName: row.employee_name,
+    departmentName: row.department_name,
+    position: row.position,
+    laborRelationType: row.labor_relation_type,
+    itemNumber: row.item_number,
+    eventualMonths: row.eventual_months,
+    contractRelationType: row.contract_relation_type,
+  };
+}
+
+async function fetchEmployeeHeader(
+  db: Db,
+  employeeId: string,
+): Promise<VacationRequestEmployeeHeader> {
+  const employee = await queryOne<EmployeeHeaderRow>(
+    db,
+    `SELECT e.institutional_id,
+            e.ci,
+            e.first_name || ' ' || e.last_name AS employee_name,
+            d.name AS department_name,
+            e.position,
+            e.labor_relation_type,
+            e.item_number,
+            e.eventual_months,
+            e.contract_relation_type
+     FROM employees e
+     JOIN departments d ON d.id = e.department_id
+     WHERE e.id = $1`,
+    [employeeId],
+  );
+  if (!employee) {
+    throw notFound('Funcionario no encontrado', 'EMPLOYEE_NOT_FOUND');
+  }
+  return mapEmployeeHeader(employeeId, employee);
+}
+
 function mapRequest(
   row: RequestRow,
   reservation: VacationReservation | null,
@@ -513,10 +587,18 @@ function mapRequest(
   attachments: VacationRequestAttachment[],
 ): VacationRequest {
   return {
+    ...mapEmployeeHeader(row.employee_id, {
+      institutional_id: row.institutional_id,
+      ci: row.ci,
+      employee_name: row.employee_name,
+      department_name: row.department_name,
+      position: row.position,
+      labor_relation_type: row.labor_relation_type,
+      item_number: row.item_number,
+      eventual_months: row.eventual_months,
+      contract_relation_type: row.contract_relation_type,
+    }),
     id: row.id,
-    employeeId: row.employee_id,
-    institutionalId: row.institutional_id,
-    employeeName: row.employee_name,
     vacationType: row.vacation_type,
     year: row.calendar_year,
     days: row.days === null ? null : trimDecimalText(row.days),
@@ -889,6 +971,18 @@ async function resolveRequestFields(
 
   if (vacationType === 'DOS_HORAS_ADMINISTRATIVAS') {
     rejectProvidedFields(raw, ['portion'], vacationType);
+    const employee = await queryOne<{ labor_relation_type: LaborRelationType | null }>(
+      db,
+      'SELECT labor_relation_type FROM employees WHERE id = $1',
+      [employeeId],
+    );
+    if (employee?.labor_relation_type === 'EVENTUAL') {
+      throw new AppError(
+        422,
+        'EVENTUAL_CANNOT_REQUEST_TWO_HOURS',
+        'Los funcionarios con relación laboral EVENTUAL no pueden solicitar dos horas administrativas.',
+      );
+    }
     if (!startDate) {
       throw badRequest(
         'El campo startDate es obligatorio para dos horas administrativas',
@@ -1477,6 +1571,7 @@ export class VacationRequestsService {
     const year = requireYear(input.year);
     const now = this.now();
     const rules = await loadVacationRequestRules(this.pool);
+    const employeeHeader = await fetchEmployeeHeader(this.pool, ownEmployeeId);
     const errors: VacationRequestPreviewIssue[] = [];
     const warnings: string[] = [];
     const raw: RawRequestFields = {
@@ -1596,6 +1691,7 @@ export class VacationRequestsService {
       (vacationType === 'DOS_HORAS_ADMINISTRATIVAS' && modality === 'EMERGENCIA');
 
     return {
+      ...employeeHeader,
       vacationType,
       year,
       startDate,
@@ -1607,6 +1703,7 @@ export class VacationRequestsService {
       firstMarkTime: resolved?.firstMarkTime ?? safeTrimmedString(raw.firstMarkTime),
       secondMarkTime: resolved?.secondMarkTime ?? safeTrimmedString(raw.secondMarkTime),
       modality,
+      justification: resolved?.justification ?? safeTrimmedString(raw.justification),
       justificationRequired,
       attachmentRequired: vacationType === 'PERMISO_CON_GOCE',
       markToleranceMinutes: rules.markToleranceMinutes,

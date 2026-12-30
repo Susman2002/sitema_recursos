@@ -113,7 +113,7 @@
 
 ## 7. Reglas de seguridad
 
-- El alta de funcionario con acceso (`POST /api/employees` con `role` y `temporaryPassword`) la puede realizar quien tenga `employees.write` (`ADMIN` o `RRHH`), pero solo con roles `RRHH`, `APROBADOR` o `FUNCIONARIO`; `ADMIN` no es asignable por esa vía. El `username` del nuevo usuario es el `institutionalId` en minúsculas y su contraseña temporal se hashea con `scrypt`.
+- El alta de funcionario con acceso (`POST /api/employees` con `role` y `temporaryPassword`, además del `ci` obligatorio del funcionario) la puede realizar quien tenga `employees.write` (`ADMIN` o `RRHH`), pero solo con roles `RRHH`, `APROBADOR` o `FUNCIONARIO`; `ADMIN` no es asignable por esa vía. El `username` del nuevo usuario es el `institutionalId` en minúsculas; el `ci` es un dato distinto del funcionario y su contraseña temporal se hashea con `scrypt`.
 - No existe endpoint para leer `password_hash` ni para cambiar la contraseña de otro usuario desde administración.
 - No existe borrado físico de usuarios; la baja es lógica (`active = false`).
 - El correo de un usuario no se modifica por API en esta etapa.

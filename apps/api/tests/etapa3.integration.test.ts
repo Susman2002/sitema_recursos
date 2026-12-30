@@ -322,7 +322,10 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
           token,
         });
         assert.equal(calendarRead.status, 200, `${label} sí consulta calendario`);
-        assert.equal(calendarRead.body.holidayPolicyPending, true);
+        assert.equal(
+          calendarRead.body.holidayPolicyPending,
+          calendarRead.body.holidayInVacationRangePolicy === null,
+        );
       }
 
       const rrhhSchedules = await request<WorkSchedule[]>('GET', '/api/schedules', {
@@ -358,6 +361,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
           token: adminToken,
           body: {
             institutionalId,
+            ci: `120000${index}`,
             firstName: index === 1 ? 'Primero' : index === 2 ? 'Segundo' : 'Tercero',
             lastName: 'Etapa Tres',
             departmentId,
@@ -365,6 +369,8 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
             hireDate: `2020-01-0${index}`,
             recognizedSeniorityDate: `2020-01-0${index}`,
             employmentStatus: 'ACTIVO',
+            laborRelationType: 'ITEM',
+            itemNumber: index,
           },
         });
         assert.equal(created.status, 201);
@@ -1158,7 +1164,69 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(pastAccrual.body.error.code, 'RULE_EFFECTIVE_DATE_IN_PAST');
     });
 
-    await t.test('calendario laboral, feriados, política pendiente y validaciones de rango', async () => {
+    await t.test('calendario oficial 2026 y 2027 con feriados nacionales cargados', async () => {
+      const years = await request<WorkCalendarYear[]>('GET', '/api/calendar/years', {
+        token: rrhhToken,
+      });
+      assert.equal(years.status, 200);
+      assert.equal(years.body.find((item) => item.year === 2026)?.name, 'Gestión 2026');
+      assert.equal(years.body.find((item) => item.year === 2027)?.name, 'Gestión 2027');
+
+      const expected2026 = [
+        '2026-01-01',
+        '2026-01-02',
+        '2026-01-23',
+        '2026-02-16',
+        '2026-02-17',
+        '2026-04-03',
+        '2026-05-01',
+        '2026-06-04',
+        '2026-06-05',
+        '2026-06-22',
+        '2026-08-06',
+        '2026-08-07',
+        '2026-11-02',
+        '2026-12-25',
+      ];
+      const expected2027 = [
+        '2027-01-01',
+        '2027-01-22',
+        '2027-02-08',
+        '2027-02-09',
+        '2027-03-26',
+        '2027-05-01',
+        '2027-05-27',
+        '2027-06-21',
+        '2027-08-06',
+        '2027-11-02',
+        '2027-12-25',
+      ];
+      for (const [year, expected] of [
+        [2026, expected2026],
+        [2027, expected2027],
+      ] as const) {
+        const holidays = await request<Holiday[]>('GET', `/api/calendar/holidays?year=${year}`, {
+          token: rrhhToken,
+        });
+        assert.equal(holidays.status, 200);
+        const byDate = new Map(holidays.body.map((item) => [item.date, item]));
+        for (const date of expected) {
+          const holiday = byDate.get(date);
+          assert.ok(holiday, `debe existir el feriado oficial ${date}`);
+          assert.equal(holiday.isOfficial, true);
+          assert.ok(!holiday.name.includes('demo no oficial'));
+        }
+      }
+
+      const holidaySettings = await request<CalendarSettings>('GET', '/api/calendar/settings', {
+        token: rrhhToken,
+      });
+      assert.equal(holidaySettings.status, 200);
+      assert.equal(holidaySettings.body.holidayInVacationRangePolicy, 'EXCLUIR');
+      assert.equal(holidaySettings.body.holidayPolicyPending, false);
+    });
+
+    await t.test('calendario laboral, feriados, política definida y validaciones de rango', async () => {
       const existingYearsResponse = await request<WorkCalendarYear[]>(
         'GET',
         '/api/calendar/years',
@@ -1178,9 +1246,9 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
         token: rrhhToken,
       });
       assert.equal(initialSettings.status, 200);
-      assert.equal(initialSettings.body.holidayPolicyPending, true);
-      assert.equal(initialSettings.body.accrualEngineEnabled, false);
       const restorePolicy = initialSettings.body.holidayInVacationRangePolicy;
+      assert.equal(initialSettings.body.holidayPolicyPending, restorePolicy === null);
+      assert.equal(initialSettings.body.accrualEngineEnabled, false);
 
       const year = await request<WorkCalendarYear>('POST', '/api/calendar/years', {
         token: rrhhToken,
@@ -1231,6 +1299,21 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       assert.equal(holiday.body.date, holidayDate);
       assert.equal(holiday.body.year, calendarYear);
       assert.equal(holiday.body.isOfficial, true);
+
+      const adminHolidayDate = nthWeekdayOfMonth(calendarYear, 7, 1, 1);
+      const adminHoliday = await request<Holiday>('POST', '/api/calendar/holidays', {
+        token: adminToken,
+        body: {
+          year: calendarYear,
+          date: adminHolidayDate,
+          name: `Feriado manual admin ${suffix}`,
+          isOfficial: false,
+          notes: 'Alta manual por ADMIN',
+        },
+      });
+      assert.equal(adminHoliday.status, 201);
+      assert.equal(adminHoliday.body.isOfficial, false);
+      assert.equal(adminHoliday.body.notes, 'Alta manual por ADMIN');
 
       const duplicateHoliday = await request<ErrorBody>('POST', '/api/calendar/holidays', {
         token: rrhhToken,
@@ -1374,6 +1457,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       const nullPolicy = await setPolicy(null);
       assert.equal(nullPolicy.status, 200);
       assert.equal(nullPolicy.body.holidayInVacationRangePolicy, null);
+      assert.equal(nullPolicy.body.holidayPolicyPending, true);
       const vacationUndefined = await rangeCheck(monday, holidayDate, 'VACACION');
       assert.equal(vacationUndefined.status, 200);
       assert.equal(vacationUndefined.body.valid, false);
@@ -1389,6 +1473,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       const excludePolicy = await setPolicy('EXCLUIR');
       assert.equal(excludePolicy.status, 200);
       assert.equal(excludePolicy.body.holidayInVacationRangePolicy, 'EXCLUIR');
+      assert.equal(excludePolicy.body.holidayPolicyPending, false);
       const vacationExclude = await rangeCheck(monday, holidayDate, 'VACACION');
       assert.equal(vacationExclude.status, 200);
       assert.equal(vacationExclude.body.valid, true);
@@ -1413,6 +1498,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       const blockPolicy = await setPolicy('BLOQUEAR');
       assert.equal(blockPolicy.status, 200);
       assert.equal(blockPolicy.body.holidayInVacationRangePolicy, 'BLOQUEAR');
+      assert.equal(blockPolicy.body.holidayPolicyPending, false);
       const vacationBlock = await rangeCheck(monday, holidayDate, 'VACACION');
       assert.equal(vacationBlock.status, 200);
       assert.equal(vacationBlock.body.valid, false);
@@ -1446,7 +1532,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
       const importDate2 = nthWeekdayOfMonth(nextYear, 4, 2, 1);
       const importDate3 = nthWeekdayOfMonth(nextYear, 5, 3, 1);
       const imported = await request<Holiday[]>('POST', '/api/calendar/holidays/import', {
-        token: rrhhToken,
+        token: adminToken,
         body: {
           year: nextYear,
           sourceReference: `LISTA-OFICIAL-PRUEBA-${suffix}`,
@@ -1573,7 +1659,7 @@ test('Etapa 3: horarios, CAS, reglas versionadas, calendario y saldos iniciales 
         token: rrhhToken,
       });
       assert.equal(years.status, 200);
-      assert.ok(years.body.some((item) => item.id === year.body.id && item.holidaysCount === 1));
+      assert.ok(years.body.some((item) => item.id === year.body.id && item.holidaysCount === 2));
 
       const restored = await setPolicy(restorePolicy);
       assert.equal(restored.status, 200);

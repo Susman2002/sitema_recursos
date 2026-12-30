@@ -16,9 +16,11 @@ CREATE ROLE rrhh_dev WITH LOGIN PASSWORD 'CAMBIAR_PASSWORD';
 CREATE DATABASE rrhh_sistema_dev OWNER rrhh_dev;
 ```
 
-> **Estado actual (26/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
-> local y tiene aplicadas `0001` a `0009` en `schema_migrations` (incluida
-> `0009_usuario_nickname.sql`, que agrega `users.username` y asigna los nicknames demo). La
+> **Estado actual (30/12/2026):** verificado. La base `rrhh_sistema_dev` existe en el PostgreSQL 17
+> local y tiene aplicadas `0001` a `0012` en `schema_migrations` (incluidas
+> `0010_feriados_oficiales_2026_2027.sql`, que fija la política de feriados en `EXCLUIR` y carga el
+> calendario nacional 2026/2027, `0011_relacion_laboral_funcionarios.sql`, que agrega la relación
+> laboral de funcionarios, y `0012_ci_funcionario.sql`, que agrega el CI del funcionario). La
 > conexión de desarrollo usa el usuario `postgres` definido en `.env`; crear el rol dedicado
 > `rrhh_dev` queda como recomendación para separar privilegios.
 
@@ -68,11 +70,20 @@ Migraciones existentes:
 | `0007_etapa7_correlativo_qr.sql` | Correlativo anual `NNNN/AAAA` y QR de verificación |
 | `0008_etapa8_conciliacion.sql` | Reportes administrativos y conciliación de saldos |
 | `0009_usuario_nickname.sql` | Agrega `users.username` (obligatorio), backfill con inicial + primer apellido (sufijo numérico por colisión), índice único `users_username_lower_uidx` y `CHECK` de formato `^[a-z0-9][a-z0-9._-]{1,49}$` |
+| `0010_feriados_oficiales_2026_2027.sql` | Fija `holiday_in_vacation_range_policy = EXCLUIR` si estaba `NULL`; renombra las gestiones 2026/2027 (`Gestión 2026`/`Gestión 2027`); elimina feriados demo no oficiales de esas gestiones y carga la lista nacional oficial/propuesta (14 fechas 2026 y 11 fechas 2027) con `is_official = true` y referencia normativa en notas |
+| `0011_relacion_laboral_funcionarios.sql` | Agrega la relación laboral en `employees` y `employment_records` (`labor_relation_type`, `item_number`, `eventual_months`, `contract_relation_type`) con `CHECK` de coherencia por tipo (`ITEM`, `EVENTUAL`, `CONTRATO`) |
+| `0012_ci_funcionario.sql` | Agrega `employees.ci TEXT` (nullable para registros legados) con `CHECK` de formato `employees_ci_format_check`: 6 a 10 caracteres, solo dígitos con letras opcionales al final (`^[0-9]+[A-Z]*$`) |
 
-> **Verificación (26/12/2026):** `0001` a `0009` quedaron aplicadas en `rrhh_sistema_dev`. Una
+> **Verificación (30/12/2026):** `0001` a `0012` quedaron aplicadas en `rrhh_sistema_dev`. Una
 > segunda ejecución de `npm run migrate -w api` responde «Sin migraciones pendientes». El detalle de esquemas está en `docs/arquitectura/modelo-datos-etapa2.md`,
 > `docs/arquitectura/modelo-datos-etapa3.md`, `docs/arquitectura/modelo-datos-etapa4.md` y
 > `docs/arquitectura/modelo-datos-etapa5.md`.
+>
+> **Diagrama vigente de toda la base:** abrir [`docs/arquitectura/diagrama-base-datos.html`](../arquitectura/diagrama-base-datos.html)
+> en el navegador (SVG estático, no requiere internet) o revisar
+> [`docs/arquitectura/diagrama-base-datos.md`](../arquitectura/diagrama-base-datos.md) (Mermaid).
+> Se genera desde el esquema real con `node scripts/generate-db-diagram.mjs` (requiere `DATABASE_URL`
+> y, para hornear los SVG, Chrome o Edge instalado).
 
 Para producción (tras compilar): `npm run migrate:prod -w api` (requiere `dist/`).
 
@@ -83,11 +94,14 @@ npm run seed:dev -w api
 ```
 
 `apps/api/src/database/seed.ts` es **idempotente** y está **bloqueado si `NODE_ENV=production`**.
-Carga datos completamente ficticios con dominio `.test`:
+Carga usuarios, funcionarios, unidades y horarios ficticios con dominio `.test`; el calendario usa
+la lista nacional oficial/propuesta 2026/2027:
 
 - **4 unidades:** `DIRECCION` (raíz), `RRHH`, `SISTEMAS` y `ADMIN` (hijas de `DIRECCION`).
 - **5 funcionarios** (`DIR-001`, `RRHH-001`, `SIS-001`, `SIS-002`, `SIS-003`) con registro inicial
-  en `employment_records`.
+  en `employment_records` y CI demo válido (`1234567`, `2345678`, `3456789`, `4567890LP`,
+  `5678901`). El seed también completa `employees.ci` de estos funcionarios demo si estaba nulo y
+  no sobrescribe CIs ya cargados.
 - **Jerarquía vigente desde `2025-01-02`:** `DIR-001` es superior de `RRHH-001`, `SIS-001`,
   `SIS-002` y `SIS-003`; `SIS-001` es superior de `SIS-002` y `SIS-003`.
 - **Horarios demo (Etapa 3):** `CONT-0800` (continuo 08:00–16:00), `DISC-0800` (discontinuo
@@ -95,11 +109,14 @@ Carga datos completamente ficticios con dominio `.test`:
   (docencia mañana, medio día bloqueado por pendiente #6). Asignaciones demo vigentes: `DIR-001` y
   `RRHH-001` → `CONT-0800`; `SIS-001` → `DISC-0800`; `SIS-002` → `DOC-MANANA`; `SIS-003` →
   `LACT-0930`.
-- **CAS y calendario demo:** registros CAS ficticios para funcionarios demo; gestiones `2026` y
-  `2027` con feriados marcados como demo **no oficiales**. **No** se precargan saldos iniciales.
+- **CAS y calendario:** el historial CAS se calcula automáticamente para funcionarios demo;
+  gestiones `Gestión 2026` y `Gestión 2027` con la lista nacional de feriados oficiales/propuesta
+  (2026: 14 fechas con DS 2750/5510/5521; 2027: 11 fechas base pendiente del DS anual). Los
+  feriados departamentales/institucionales o adicionales se cargan por alta manual o importación
+  desde `/calendario` (ADMIN/RRHH). **No** se precargan saldos iniciales.
   El motor de devengamiento permanece desactivado (`accrual_engine_enabled = false`), la política
-  de feriados en rangos de vacaciones sigue `NULL` (pendiente #1) y no se precargan solicitudes,
-  reservas ni ajustes de saldo.
+  de feriados en rangos de vacaciones es `EXCLUIR` (confirmada el 28/12/2026) y no se precargan
+  solicitudes, reservas ni ajustes de saldo.
 - **5 usuarios demo** (solo desarrollo local; no usar en producción):
 
 | Usuario (login) | Correo (contacto) | Contraseña | Rol | Funcionario vinculado |

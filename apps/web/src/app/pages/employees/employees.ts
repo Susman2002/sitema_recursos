@@ -1,8 +1,13 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { EMPLOYEE_ACCESS_ROLES } from '@rrhh/contracts';
+import {
+  CONTRACT_RELATION_TYPES,
+  EMPLOYEE_ACCESS_ROLES,
+  LABOR_RELATION_TYPES,
+} from '@rrhh/contracts';
 import type {
   CasRecord,
+  ContractRelationType,
   CreateEmployeeRequest,
   CreateScheduleAssignmentRequest,
   Department,
@@ -11,6 +16,7 @@ import type {
   EmployeeScheduleAssignment,
   EmploymentRecord,
   EmploymentStatus,
+  LaborRelationType,
   SupervisorAssignment,
   UpdateEmployeeRequest,
   WorkSchedule,
@@ -23,12 +29,18 @@ import { TagModule } from 'primeng/tag';
 import { ApiClient } from '../../core/api-client';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
+import {
+  CONTRACT_RELATION_LABELS,
+  LABOR_RELATION_LABELS,
+  laborRelationSummary,
+} from '../../core/labor-relation';
 
 type AccessMode = 'all' | 'subordinates' | 'self';
 
 interface EmployeeForm {
   id: string | null;
   institutionalId: string;
+  ci: string;
   firstName: string;
   lastName: string;
   email: string;
@@ -37,6 +49,10 @@ interface EmployeeForm {
   position: string;
   recognizedSeniorityDate: string;
   employmentStatus: EmploymentStatus;
+  laborRelationType: LaborRelationType | '';
+  itemNumber: string | number;
+  eventualMonths: string | number;
+  contractRelationType: ContractRelationType | '';
   role: EmployeeAccessRole;
   temporaryPassword: string;
 }
@@ -52,6 +68,7 @@ interface ScheduleAssignForm {
 const PERSON_NAME_PATTERN = /^[\p{L} ]+$/u;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_PATTERN = /^\d{1,8}$/;
+const CI_PATTERN = /^\d+[A-Z]*$/;
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{1,49}$/;
 
 function formatLocalDate(date: Date): string {
@@ -79,6 +96,7 @@ function emptyForm(departmentId = ''): EmployeeForm {
   return {
     id: null,
     institutionalId: '',
+    ci: '',
     firstName: '',
     lastName: '',
     email: '',
@@ -87,6 +105,10 @@ function emptyForm(departmentId = ''): EmployeeForm {
     position: '',
     recognizedSeniorityDate: '',
     employmentStatus: 'ACTIVO',
+    laborRelationType: '',
+    itemNumber: '',
+    eventualMonths: '',
+    contractRelationType: '',
     role: 'FUNCIONARIO',
     temporaryPassword: '',
   };
@@ -108,11 +130,30 @@ export class EmployeesPage implements OnInit {
   protected readonly success = signal<string | null>(null);
   protected readonly selfMissing = signal(false);
   protected readonly accessRoles = EMPLOYEE_ACCESS_ROLES;
+  protected readonly laborRelationTypes = LABOR_RELATION_TYPES;
+  protected readonly contractRelationTypes = CONTRACT_RELATION_TYPES;
+  protected readonly laborRelationLabels = LABOR_RELATION_LABELS;
+  protected readonly contractRelationLabels = CONTRACT_RELATION_LABELS;
+  protected readonly laborRelationSummary = laborRelationSummary;
 
   protected readonly dialogVisible = signal(false);
   protected readonly submitting = signal(false);
   protected readonly formError = signal<string | null>(null);
   protected form: EmployeeForm = emptyForm();
+  protected readonly searchQuery = signal('');
+  protected readonly departmentFilter = signal('');
+  protected readonly filteredEmployees = signal<Employee[]>([]);
+  protected readonly departmentOptions = computed(() => {
+    const names = new Map<string, string>();
+    for (const employee of this.employees()) {
+      if (!names.has(employee.departmentId)) {
+        names.set(employee.departmentId, employee.departmentName);
+      }
+    }
+    return [...names.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  });
 
   protected readonly detailVisible = signal(false);
   protected readonly detailLoading = signal(false);
@@ -229,10 +270,12 @@ export class EmployeesPage implements OnInit {
       this.api.get<Employee>('/employees/me').subscribe({
         next: (employee) => {
           this.employees.set([employee]);
+          this.applyFilters([employee]);
           this.loading.set(false);
         },
         error: (error: unknown) => {
           this.employees.set([]);
+          this.filteredEmployees.set([]);
           this.loading.set(false);
           if (this.isEmployeeNotLinked(error)) {
             this.selfMissing.set(true);
@@ -248,13 +291,57 @@ export class EmployeesPage implements OnInit {
     this.api.get<Employee[]>(path).subscribe({
       next: (employees) => {
         this.employees.set(employees);
+        this.applyFilters(employees);
         this.loading.set(false);
       },
       error: (error: unknown) => {
+        this.filteredEmployees.set([]);
         this.loading.set(false);
         this.error.set(apiErrorMessage(error, 'No se pudieron cargar los funcionarios.'));
       },
     });
+  }
+
+  protected onSearchChange(value: string): void {
+    this.searchQuery.set(value);
+    this.applyFilters();
+  }
+
+  protected onDepartmentFilterChange(event: Event): void {
+    this.departmentFilter.set((event.target as HTMLSelectElement).value);
+    this.applyFilters();
+  }
+
+  protected clearFilters(): void {
+    this.searchQuery.set('');
+    this.departmentFilter.set('');
+    this.applyFilters();
+  }
+
+  private applyFilters(source: Employee[] = this.employees()): void {
+    const query = this.searchQuery().trim().toLowerCase();
+    const departmentId = this.departmentFilter();
+    const filtered = source
+      .filter((employee) => {
+        if (departmentId && employee.departmentId !== departmentId) {
+          return false;
+        }
+        if (!query) {
+          return true;
+        }
+        return [
+          employee.firstName,
+          employee.lastName,
+          `${employee.firstName} ${employee.lastName}`,
+          employee.ci ?? '',
+          employee.departmentName ?? '',
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(query);
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    this.filteredEmployees.set(filtered);
   }
 
   protected openCreate(): void {
@@ -268,6 +355,7 @@ export class EmployeesPage implements OnInit {
     this.form = {
       id: employee.id,
       institutionalId: employee.institutionalId,
+      ci: employee.ci ?? '',
       firstName: employee.firstName,
       lastName: employee.lastName,
       email: employee.email ?? '',
@@ -276,6 +364,10 @@ export class EmployeesPage implements OnInit {
       position: employee.position,
       recognizedSeniorityDate: employee.recognizedSeniorityDate,
       employmentStatus: employee.employmentStatus,
+      laborRelationType: employee.laborRelationType ?? '',
+      itemNumber: employee.itemNumber !== null ? String(employee.itemNumber) : '',
+      eventualMonths: employee.eventualMonths !== null ? String(employee.eventualMonths) : '',
+      contractRelationType: employee.contractRelationType ?? '',
       role: 'FUNCIONARIO',
       temporaryPassword: '',
     };
@@ -288,6 +380,7 @@ export class EmployeesPage implements OnInit {
       return;
     }
     const institutionalId = this.form.institutionalId.trim().toUpperCase();
+    const ci = this.form.ci.trim().toUpperCase();
     const firstName = this.form.firstName.trim();
     const lastName = this.form.lastName.trim();
     const position = this.form.position.trim();
@@ -297,6 +390,7 @@ export class EmployeesPage implements OnInit {
 
     if (
       (!editingId && !institutionalId) ||
+      !ci ||
       !firstName ||
       !lastName ||
       !position ||
@@ -304,6 +398,12 @@ export class EmployeesPage implements OnInit {
       !recognizedSeniorityDate
     ) {
       this.formError.set('Complete los campos obligatorios del funcionario.');
+      return;
+    }
+    if (ci.length < 6 || ci.length > 10 || !CI_PATTERN.test(ci)) {
+      this.formError.set(
+        'El CI debe tener entre 6 y 10 caracteres, solo números y letras al final (nunca al inicio).',
+      );
       return;
     }
     if (!PERSON_NAME_PATTERN.test(firstName)) {
@@ -332,6 +432,10 @@ export class EmployeesPage implements OnInit {
       );
       return;
     }
+    const laborRelation = this.parseLaborRelation();
+    if (!laborRelation) {
+      return;
+    }
     if (!editingId) {
       if (!USERNAME_PATTERN.test(institutionalId.toLowerCase())) {
         this.formError.set(
@@ -353,6 +457,7 @@ export class EmployeesPage implements OnInit {
 
     const request$ = editingId
       ? this.api.patch<Employee>(`/employees/${editingId}`, {
+          ci,
           firstName,
           lastName,
           email,
@@ -361,9 +466,11 @@ export class EmployeesPage implements OnInit {
           position,
           recognizedSeniorityDate,
           employmentStatus: this.form.employmentStatus,
+          ...laborRelation,
         } satisfies UpdateEmployeeRequest)
       : this.api.post<Employee>('/employees', {
           institutionalId,
+          ci,
           firstName,
           lastName,
           email,
@@ -372,6 +479,7 @@ export class EmployeesPage implements OnInit {
           position,
           recognizedSeniorityDate,
           employmentStatus: this.form.employmentStatus,
+          ...laborRelation,
           role: this.form.role,
           temporaryPassword: this.form.temporaryPassword,
         } satisfies CreateEmployeeRequest);
@@ -529,6 +637,71 @@ export class EmployeesPage implements OnInit {
 
   protected formatDateTime(value: string): string {
     return new Date(value).toLocaleString('es-BO');
+  }
+
+  protected formatCreatedAt(value: string): string {
+    return new Date(value).toLocaleDateString('es-BO');
+  }
+
+  private parseLaborRelation(): {
+    laborRelationType: LaborRelationType;
+    itemNumber: number | null;
+    eventualMonths: number | null;
+    contractRelationType: ContractRelationType | null;
+  } | null {
+    const laborRelationType = this.form.laborRelationType;
+    if (!laborRelationType) {
+      this.formError.set('Seleccione la relación laboral del funcionario.');
+      return null;
+    }
+    if (laborRelationType === 'ITEM') {
+      const itemText = String(this.form.itemNumber ?? '').trim();
+      const itemNumber = Number(itemText);
+      if (!/^\d+$/.test(itemText) || !Number.isInteger(itemNumber) || itemNumber < 1) {
+        this.formError.set('Para relación laboral Item indique un número de ítem entero positivo.');
+        return null;
+      }
+      return {
+        laborRelationType,
+        itemNumber,
+        eventualMonths: null,
+        contractRelationType: null,
+      };
+    }
+    if (laborRelationType === 'EVENTUAL') {
+      const monthsText = String(this.form.eventualMonths ?? '').trim();
+      const eventualMonths = Number(monthsText);
+      if (
+        !/^\d+$/.test(monthsText) ||
+        !Number.isInteger(eventualMonths) ||
+        eventualMonths < 1 ||
+        eventualMonths >= 12
+      ) {
+        this.formError.set(
+          'Para relación laboral Eventual indique un tiempo en meses entero entre 1 y 11; no puede ser 12 o más.',
+        );
+        return null;
+      }
+      return {
+        laborRelationType,
+        itemNumber: null,
+        eventualMonths,
+        contractRelationType: null,
+      };
+    }
+    const contractRelationType = this.form.contractRelationType;
+    if (!contractRelationType) {
+      this.formError.set(
+        'Para relación laboral Contrato seleccione Relación Estatutaria o Relación Administrativa/Civil.',
+      );
+      return null;
+    }
+    return {
+      laborRelationType,
+      itemNumber: null,
+      eventualMonths: null,
+      contractRelationType,
+    };
   }
 
   private isEmployeeNotLinked(error: unknown): boolean {

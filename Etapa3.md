@@ -17,7 +17,7 @@ actualizadas en desarrollo.
 | 3.1 Horarios | CRUD de tipos de horario y segmentos, asignaciones individuales con vigencia e historial, medio día desde parámetros (docencia bloqueada) | Hecho |
 | 3.2 Escalas y CAS | Tramos de antigüedad/derecho anual versionados con vigencia e historial; registro CAS con evidencia e historial laboral | Hecho |
 | 3.3 Tasas y devengamiento | Tasas diarias versionadas con vigencia futura (`PENDING_RRHH`) y motor desactivado; simulador retirado el 28/12/2026 | Hecho (sin activar el motor ni generar saldos) |
-| 3.4 Calendario | CRUD de gestión/año y feriados, importación auditada, consulta por día/rango, bloqueos y parámetro `EXCLUIR`/`BLOQUEAR` sin valor por defecto | Hecho |
+| 3.4 Calendario | CRUD de gestión/año y feriados, importación auditada, consulta por día/rango, bloqueos y parámetro `EXCLUIR`/`BLOQUEAR` (inicialmente sin valor por defecto; `EXCLUIR` fijado por migración `0010` el 28/12/2026) | Hecho |
 | 3.5 Saldos iniciales | Previsualización con errores por fila, commit atómico, libro inicial trazable, conciliación y reporte | Hecho (formato técnico provisional) |
 
 ---
@@ -98,8 +98,12 @@ actualizadas en desarrollo.
   - `range-check`: exige años registrados y activos; `PERMISO` bloquea fines de semana y feriados;
     `VACACION` resta feriados con `EXCLUIR`, rechaza con `BLOQUEAR` y **bloquea con `NULL`**
     (`HOLIDAY_POLICY_UNDEFINED`).
-  - `GET/PATCH /api/calendar/settings`: política sin valor por defecto, cambiable y auditada.
-- Semilla demo: gestiones 2026 y 2027 con feriados marcados como demo no oficiales.
+  - `GET/PATCH /api/calendar/settings`: política sin valor por defecto en `0003`, cambiable y
+    auditada; `holidayPolicyPending` refleja si es `NULL`. La migración
+    `0010_feriados_oficiales_2026_2027.sql` fijó `EXCLUIR` (confirmado el 28/12/2026).
+- Semilla de desarrollo actualizada: gestiones `Gestión 2026` y `Gestión 2027` con la lista nacional
+  de feriados oficiales/propuesta (14 fechas 2026 y 11 fechas 2027), sin feriados demo ficticios;
+  reemplazó la semilla demo original descrita en el cierre del 22/12/2026.
 
 ### 2.5 Saldos iniciales (Fase 3.5)
 
@@ -220,7 +224,15 @@ actualizadas en desarrollo.
 | Pruebas web | `npm run test -w web -- --watch=false` | **7 archivos, 21/21** pruebas aprobadas |
 | Build raíz | `npm run build` | OK: contracts, API y web; bundle inicial 450.84 kB con chunks lazy por pantalla |
 
-**Revisión 28/12/2026:** `npm run typecheck` y `npm run lint` sin errores; `npm run build` OK (contracts, API y web); `npm run test -w api` **76/76** pruebas aprobadas; `npm run test -w web -- --watch=false` **10 archivos, 38/38** pruebas aprobadas.
+**Revisión 28/12/2026:** `npm run typecheck` y `npm run lint` sin errores; `npm run build` OK (contracts, API y web); `npm run test -w api` **77/77** pruebas aprobadas; `npm run test -w web -- --watch=false` **10 archivos, 39/39** pruebas aprobadas.
+
+**Actualización 28/12/2026 — pendiente #1 confirmado:** el responsable definió `EXCLUIR` para
+feriados dentro de rangos de vacaciones (el feriado no descuenta saldo) y el bloqueo de permisos en
+feriados/fines de semana. La migración `0010_feriados_oficiales_2026_2027.sql` fijó
+`holiday_in_vacation_range_policy = EXCLUIR`, renombró las gestiones a `Gestión 2026`/`Gestión 2027`
+y cargó los feriados nacionales oficiales/propuesta (14 en 2026 y 11 en 2027, con `is_official=true`
+y referencia normativa; lista 2027 pendiente del DS anual). Los feriados departamentales o
+adicionales quedan para alta manual/importación por `ADMIN`/`RRHH` desde `/calendario`.
 
 Las pruebas de integración de Etapa 3 cubren, sobre PostgreSQL local:
 - permisos negativos (funcionario/aprobador sin escritura; RRHH sin usuarios/auditoría) y catálogo
@@ -241,10 +253,11 @@ Las pruebas de integración de Etapa 3 cubren, sobre PostgreSQL local:
 
 ## 6. Pendientes y riesgos
 
-1. **Reglas pendientes de RR. HH.:** no se resolvió ni activó como norma definitiva ninguno de los
-   12 pendientes de `docs/requisitos/pendientes-rrhh.md`. En particular:
-   - #1: `holiday_in_vacation_range_policy = NULL`; rangos de vacaciones con feriados hábiles se
-     bloquean hasta definición.
+1. **Reglas pendientes de RR. HH.:** al cierre de la etapa no se resolvió ni activó como norma
+   definitiva ninguno de los 12 pendientes de `docs/requisitos/pendientes-rrhh.md`; el pendiente
+   #1 fue confirmado el 28/12/2026 (`EXCLUIR`). En particular:
+   - #1: `holiday_in_vacation_range_policy = EXCLUIR` desde la migración `0010`; un feriado
+     intermedio no descuenta saldo y un permiso en feriado se bloquea.
    - #2: motor de devengamiento desactivado (`accrual_engine_enabled = false`); tasas solo como
      propuesta y sin simulador (retirado el 28/12/2026).
    - #6: medio día de docencia no implementado (`halfDayEnabled = false`).

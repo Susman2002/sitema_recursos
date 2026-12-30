@@ -1,9 +1,13 @@
 import {
+  CONTRACT_RELATION_TYPES,
   EMPLOYEE_ACCESS_ROLES,
+  LABOR_RELATION_TYPES,
+  type ContractRelationType,
   type Employee,
   type EmployeeAccessRole,
   type EmploymentRecord,
   type EmploymentStatus,
+  type LaborRelationType,
   type SupervisorAssignment,
 } from '@rrhh/contracts';
 import type { Pool } from 'pg';
@@ -23,6 +27,7 @@ import {
   optionalString,
   optionalUuid,
   requireObject,
+  requiredCi,
   requiredDate,
   requiredEnum,
   requiredPersonName,
@@ -34,6 +39,144 @@ import { recordAudit } from '../audit/audit.service.js';
 
 const EMPLOYMENT_STATUSES: readonly EmploymentStatus[] = ['ACTIVO', 'INACTIVO'];
 const SYNTHETIC_EMAIL_DOMAIN = 'sin-correo.invalid';
+
+interface ParsedLaborRelation {
+  laborRelationType: LaborRelationType;
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: ContractRelationType | null;
+}
+
+interface CurrentLaborRelation {
+  laborRelationType: LaborRelationType | null;
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: ContractRelationType | null;
+}
+
+function hasLaborRelationInput(input: Record<string, unknown>): boolean {
+  return (
+    'laborRelationType' in input ||
+    'itemNumber' in input ||
+    'eventualMonths' in input ||
+    'contractRelationType' in input
+  );
+}
+
+function parseIntegerField(value: unknown, field: string, code: string): number | null {
+  if (value === undefined || value === null || value === '') {
+    return null;
+  }
+  if (typeof value !== 'number' || !Number.isInteger(value)) {
+    throw badRequest(`El campo ${field} debe ser un número entero`, code);
+  }
+  return value;
+}
+
+function parseLaborRelationFields(
+  input: Record<string, unknown>,
+  current?: CurrentLaborRelation,
+): ParsedLaborRelation {
+  const rawType =
+    input.laborRelationType !== undefined
+      ? input.laborRelationType
+      : (current?.laborRelationType ?? undefined);
+  if (rawType === undefined || rawType === null) {
+    throw badRequest(
+      'El campo laborRelationType es obligatorio (ITEM, EVENTUAL o CONTRATO)',
+      'INVALID_LABOR_RELATION',
+    );
+  }
+  const laborRelationType = requiredEnum(rawType, 'laborRelationType', LABOR_RELATION_TYPES);
+  const typeChanged = !current || current.laborRelationType !== laborRelationType;
+  const valueFor = (
+    key: 'itemNumber' | 'eventualMonths' | 'contractRelationType',
+    currentValue: unknown,
+  ): unknown => {
+    if (key in input) {
+      return input[key];
+    }
+    return current && !typeChanged ? currentValue : null;
+  };
+
+  const itemNumber = parseIntegerField(
+    valueFor('itemNumber', current?.itemNumber ?? null),
+    'itemNumber',
+    'INVALID_ITEM_NUMBER',
+  );
+  const eventualMonths = parseIntegerField(
+    valueFor('eventualMonths', current?.eventualMonths ?? null),
+    'eventualMonths',
+    'INVALID_EVENTUAL_MONTHS',
+  );
+  const rawContract = valueFor(
+    'contractRelationType',
+    current?.contractRelationType ?? null,
+  );
+  const contractRelationType =
+    rawContract === undefined || rawContract === null || rawContract === ''
+      ? null
+      : requiredEnum(rawContract, 'contractRelationType', CONTRACT_RELATION_TYPES);
+
+  if (laborRelationType === 'ITEM') {
+    if (eventualMonths !== null || contractRelationType !== null) {
+      throw badRequest(
+        'Para relación laboral ITEM solo corresponde indicar itemNumber',
+        'INVALID_LABOR_RELATION_FIELDS',
+      );
+    }
+    if (itemNumber === null || itemNumber < 1) {
+      throw badRequest(
+        'El campo itemNumber debe ser un entero positivo para relación laboral ITEM',
+        'INVALID_ITEM_NUMBER',
+      );
+    }
+    return {
+      laborRelationType,
+      itemNumber,
+      eventualMonths: null,
+      contractRelationType: null,
+    };
+  }
+  if (laborRelationType === 'EVENTUAL') {
+    if (itemNumber !== null || contractRelationType !== null) {
+      throw badRequest(
+        'Para relación laboral EVENTUAL solo corresponde indicar eventualMonths',
+        'INVALID_LABOR_RELATION_FIELDS',
+      );
+    }
+    if (eventualMonths === null || eventualMonths < 1 || eventualMonths >= 12) {
+      throw badRequest(
+        'El campo eventualMonths debe ser un entero entre 1 y 11; no puede ser 12 o más',
+        'INVALID_EVENTUAL_MONTHS',
+      );
+    }
+    return {
+      laborRelationType,
+      itemNumber: null,
+      eventualMonths,
+      contractRelationType: null,
+    };
+  }
+  if (itemNumber !== null || eventualMonths !== null) {
+    throw badRequest(
+      'Para relación laboral CONTRATO solo corresponde indicar contractRelationType',
+      'INVALID_LABOR_RELATION_FIELDS',
+    );
+  }
+  if (contractRelationType === null) {
+    throw badRequest(
+      'El campo contractRelationType es obligatorio para relación laboral CONTRATO',
+      'INVALID_LABOR_RELATION',
+    );
+  }
+  return {
+    laborRelationType,
+    itemNumber: null,
+    eventualMonths: null,
+    contractRelationType,
+  };
+}
 
 function parseTemporaryPassword(value: unknown): string {
   try {
@@ -49,6 +192,7 @@ interface EmployeeRow {
   id: string;
   user_id: string | null;
   institutional_id: string;
+  ci: string | null;
   first_name: string;
   last_name: string;
   email: string | null;
@@ -59,6 +203,10 @@ interface EmployeeRow {
   hire_date: string;
   recognized_seniority_date: string;
   employment_status: EmploymentStatus;
+  labor_relation_type: LaborRelationType | null;
+  item_number: number | null;
+  eventual_months: number | null;
+  contract_relation_type: ContractRelationType | null;
   created_at: Date;
   updated_at: Date;
   cs_id: string | null;
@@ -90,6 +238,10 @@ interface EmploymentRecordRow {
   department_name: string;
   position: string;
   recognized_seniority_date: string;
+  labor_relation_type: LaborRelationType | null;
+  item_number: number | null;
+  eventual_months: number | null;
+  contract_relation_type: ContractRelationType | null;
   notes: string | null;
   created_at: Date;
   created_by: string | null;
@@ -100,6 +252,7 @@ const EMPLOYEE_SELECT = `
     e.id,
     e.user_id,
     e.institutional_id,
+    e.ci,
     e.first_name,
     e.last_name,
     e.email,
@@ -110,6 +263,10 @@ const EMPLOYEE_SELECT = `
     to_char(e.hire_date, 'YYYY-MM-DD') AS hire_date,
     to_char(e.recognized_seniority_date, 'YYYY-MM-DD') AS recognized_seniority_date,
     e.employment_status,
+    e.labor_relation_type,
+    e.item_number,
+    e.eventual_months,
+    e.contract_relation_type,
     e.created_at,
     e.updated_at,
     cs.id AS cs_id,
@@ -171,6 +328,7 @@ function mapEmployee(row: EmployeeRow): Employee {
     id: row.id,
     userId: row.user_id,
     institutionalId: row.institutional_id,
+    ci: row.ci,
     firstName: row.first_name,
     lastName: row.last_name,
     email: row.email,
@@ -181,6 +339,10 @@ function mapEmployee(row: EmployeeRow): Employee {
     hireDate: row.hire_date,
     recognizedSeniorityDate: row.recognized_seniority_date,
     employmentStatus: row.employment_status,
+    laborRelationType: row.labor_relation_type,
+    itemNumber: row.item_number,
+    eventualMonths: row.eventual_months,
+    contractRelationType: row.contract_relation_type,
     currentSupervisor,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
@@ -210,6 +372,10 @@ function mapRecord(row: EmploymentRecordRow): EmploymentRecord {
     departmentName: row.department_name,
     position: row.position,
     recognizedSeniorityDate: row.recognized_seniority_date,
+    laborRelationType: row.labor_relation_type,
+    itemNumber: row.item_number,
+    eventualMonths: row.eventual_months,
+    contractRelationType: row.contract_relation_type,
     notes: row.notes,
     createdAt: row.created_at.toISOString(),
     createdBy: row.created_by,
@@ -279,6 +445,7 @@ export class EmployeesService {
     const institutionalId = requiredString(input.institutionalId, 'institutionalId', {
       max: 50,
     }).toUpperCase();
+    const ci = requiredCi(input.ci, 'ci');
     const firstName = requiredPersonName(input.firstName, 'firstName');
     const lastName = requiredPersonName(input.lastName, 'lastName');
     const email = optionalEmail(input.email) ?? null;
@@ -300,6 +467,7 @@ export class EmployeesService {
       input.employmentStatus !== undefined
         ? requiredEnum(input.employmentStatus, 'employmentStatus', EMPLOYMENT_STATUSES)
         : 'ACTIVO';
+    const laborRelation = parseLaborRelationFields(input);
     const userId = optionalUuid(input.userId, 'userId') ?? null;
     const roleProvided = input.role !== undefined;
     const temporaryPasswordProvided = input.temporaryPassword !== undefined;
@@ -396,15 +564,17 @@ export class EmployeesService {
 
         const inserted = await client.query<{ id: string }>(
           `INSERT INTO employees (
-             user_id, institutional_id, first_name, last_name, email, phone,
+             user_id, institutional_id, ci, first_name, last_name, email, phone,
              department_id, position, hire_date, recognized_seniority_date,
-             employment_status, created_by, updated_by
+             employment_status, labor_relation_type, item_number, eventual_months,
+             contract_relation_type, created_by, updated_by
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
            RETURNING id`,
           [
             linkedUserId,
             institutionalId,
+            ci,
             firstName,
             lastName,
             email,
@@ -414,6 +584,10 @@ export class EmployeesService {
             hireDate,
             recognizedSeniorityDate,
             employmentStatus,
+            laborRelation.laborRelationType,
+            laborRelation.itemNumber,
+            laborRelation.eventualMonths,
+            laborRelation.contractRelationType,
             actorUserId,
           ],
         );
@@ -424,9 +598,10 @@ export class EmployeesService {
         await client.query(
           `INSERT INTO employment_records (
              employee_id, effective_date, employment_status, department_id,
-             position, recognized_seniority_date, notes, created_by
+             position, recognized_seniority_date, labor_relation_type, item_number,
+             eventual_months, contract_relation_type, notes, created_by
            )
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
           [
             newId,
             hireDate,
@@ -434,6 +609,10 @@ export class EmployeesService {
             departmentId,
             position,
             recognizedSeniorityDate,
+            laborRelation.laborRelationType,
+            laborRelation.itemNumber,
+            laborRelation.eventualMonths,
+            laborRelation.contractRelationType,
             'Registro inicial',
             actorUserId,
           ],
@@ -459,7 +638,8 @@ export class EmployeesService {
           entityId: newId,
           outcome: 'SUCCESS',
           detail: {
-            fields: ['institutionalId', 'departmentId', 'position'],
+            fields: ['institutionalId', 'ci', 'departmentId', 'position', 'laborRelationType'],
+            laborRelationType: laborRelation.laborRelationType,
             userIdLinked: linkedUserId !== null,
             ...(access ? { accessRole: access.role, username: access.username } : {}),
           },
@@ -492,6 +672,7 @@ export class EmployeesService {
     const input = requireObject(body);
     const current = await this.getById(id);
 
+    const ci = input.ci !== undefined ? requiredCi(input.ci, 'ci') : undefined;
     const firstName =
       input.firstName !== undefined
         ? requiredPersonName(input.firstName, 'firstName')
@@ -527,8 +708,13 @@ export class EmployeesService {
       input.employmentStatus !== undefined
         ? requiredEnum(input.employmentStatus, 'employmentStatus', EMPLOYMENT_STATUSES)
         : undefined;
+    const laborRelationProvided = hasLaborRelationInput(input);
+    const laborRelation = laborRelationProvided
+      ? parseLaborRelationFields(input, current)
+      : undefined;
 
     if (
+      ci === undefined &&
       firstName === undefined &&
       lastName === undefined &&
       email === undefined &&
@@ -537,7 +723,8 @@ export class EmployeesService {
       position === undefined &&
       hireDate === undefined &&
       recognizedSeniorityDate === undefined &&
-      employmentStatus === undefined
+      employmentStatus === undefined &&
+      !laborRelationProvided
     ) {
       throw badRequest('Debe indicar al menos un campo a actualizar');
     }
@@ -562,6 +749,7 @@ export class EmployeesService {
       }
     };
 
+    addChange('ci', ci, current.ci, 'ci');
     addChange('first_name', firstName, current.firstName, 'firstName');
     addChange('last_name', lastName, current.lastName, 'lastName');
     addChange('email', email, current.email ?? null, 'email');
@@ -576,6 +764,27 @@ export class EmployeesService {
       'recognizedSeniorityDate',
     );
     addChange('employment_status', employmentStatus, current.employmentStatus, 'employmentStatus');
+    if (laborRelation) {
+      addChange(
+        'labor_relation_type',
+        laborRelation.laborRelationType,
+        current.laborRelationType,
+        'laborRelationType',
+      );
+      addChange('item_number', laborRelation.itemNumber, current.itemNumber, 'itemNumber');
+      addChange(
+        'eventual_months',
+        laborRelation.eventualMonths,
+        current.eventualMonths,
+        'eventualMonths',
+      );
+      addChange(
+        'contract_relation_type',
+        laborRelation.contractRelationType,
+        current.contractRelationType,
+        'contractRelationType',
+      );
+    }
 
     if (changedFields.length === 0) {
       return current;
@@ -585,11 +794,21 @@ export class EmployeesService {
     const nextPosition = position ?? current.position;
     const nextRecognized = recognizedSeniorityDate ?? current.recognizedSeniorityDate;
     const nextStatus = employmentStatus ?? current.employmentStatus;
+    const nextLaborRelation = laborRelation ?? {
+      laborRelationType: current.laborRelationType,
+      itemNumber: current.itemNumber,
+      eventualMonths: current.eventualMonths,
+      contractRelationType: current.contractRelationType,
+    };
     const createsHistory =
       changedFields.includes('departmentId') ||
       changedFields.includes('position') ||
       changedFields.includes('recognizedSeniorityDate') ||
-      changedFields.includes('employmentStatus');
+      changedFields.includes('employmentStatus') ||
+      changedFields.includes('laborRelationType') ||
+      changedFields.includes('itemNumber') ||
+      changedFields.includes('eventualMonths') ||
+      changedFields.includes('contractRelationType');
 
     await withTransaction(this.pool, async (client) => {
       sets.push(`updated_by = $${index++}`);
@@ -602,15 +821,20 @@ export class EmployeesService {
         await client.query(
           `INSERT INTO employment_records (
              employee_id, effective_date, employment_status, department_id,
-             position, recognized_seniority_date, notes, created_by
+             position, recognized_seniority_date, labor_relation_type, item_number,
+             eventual_months, contract_relation_type, notes, created_by
            )
-           VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7)`,
+           VALUES ($1, CURRENT_DATE, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
           [
             id,
             nextStatus,
             nextDepartmentId,
             nextPosition,
             nextRecognized,
+            nextLaborRelation.laborRelationType,
+            nextLaborRelation.itemNumber,
+            nextLaborRelation.eventualMonths,
+            nextLaborRelation.contractRelationType,
             'Actualización administrativa',
             actorUserId,
           ],
@@ -641,6 +865,10 @@ export class EmployeesService {
          d.name AS department_name,
          er.position,
          to_char(er.recognized_seniority_date, 'YYYY-MM-DD') AS recognized_seniority_date,
+         er.labor_relation_type,
+         er.item_number,
+         er.eventual_months,
+         er.contract_relation_type,
          er.notes,
          er.created_at,
          er.created_by

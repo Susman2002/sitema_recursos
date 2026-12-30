@@ -1,18 +1,23 @@
 <p-card>
   <div class="toolbar">
-    <h2>Funcionarios</h2>
+    <div class="page-heading">
+      <h2>Funcionarios</h2>
+      @if (mode() === 'all') {
+        <p class="page-subtitle">
+          Listado completo de funcionarios de la institución · más recientes primero.
+        </p>
+      } @else if (mode() === 'subordinates') {
+        <p class="page-subtitle">
+          Funcionarios con asignación vigente como subordinados · más recientes primero.
+        </p>
+      } @else {
+        <p class="page-subtitle">Solo puede consultar su propia ficha de funcionario.</p>
+      }
+    </div>
     @if (canWrite()) {
       <p-button label="Nuevo funcionario" icon="pi pi-plus" (onClick)="openCreate()" />
     }
   </div>
-
-  @if (mode() === 'all') {
-    <p class="muted">Listado completo de funcionarios de la institución.</p>
-  } @else if (mode() === 'subordinates') {
-    <p class="muted">Solo se muestran los funcionarios con asignación vigente como subordinados.</p>
-  } @else {
-    <p class="muted">Solo puede consultar su propia ficha de funcionario.</p>
-  }
 
   @if (error(); as message) {
     <p class="error" role="alert">{{ message }}</p>
@@ -21,33 +26,83 @@
     <p class="success" role="status">{{ message }}</p>
   }
 
+  @if (!loading() && !selfMissing() && mode() !== 'self' && employees().length > 0) {
+    <div class="filter-bar">
+      <span class="search-field">
+        <i class="pi pi-search" aria-hidden="true"></i>
+        <input
+          class="filter-control"
+          type="search"
+          placeholder="Buscar por nombre, CI o departamento…"
+          aria-label="Buscar funcionarios"
+          [ngModel]="searchQuery()"
+          [ngModelOptions]="{ standalone: true }"
+          (ngModelChange)="onSearchChange($event)"
+        />
+      </span>
+      <select
+        class="filter-control"
+        aria-label="Filtrar por departamento"
+        [value]="departmentFilter()"
+        (change)="onDepartmentFilterChange($event)"
+      >
+        <option value="">Todos los departamentos</option>
+        @for (department of departmentOptions(); track department.id) {
+          <option [value]="department.id" [selected]="department.id === departmentFilter()">
+            {{ department.name }}
+          </option>
+        }
+      </select>
+      @if (searchQuery() || departmentFilter()) {
+        <p-button
+          label="Limpiar"
+          icon="pi pi-times"
+          severity="secondary"
+          [text]="true"
+          size="small"
+          (onClick)="clearFilters()"
+        />
+      }
+      <span class="filter-count">
+        {{ filteredEmployees().length }} de {{ employees().length }} funcionarios
+      </span>
+    </div>
+  }
+
   @if (loading()) {
     <p class="empty-state">Cargando funcionarios…</p>
   } @else if (selfMissing()) {
     <p class="empty-state">Su usuario no tiene una ficha de funcionario vinculada.</p>
   } @else if (employees().length === 0) {
     <p class="empty-state">No hay funcionarios para mostrar.</p>
+  } @else if (filteredEmployees().length === 0) {
+    <p class="empty-state">No se encontraron funcionarios con los filtros aplicados.</p>
   } @else {
     <div class="table-wrap">
       <table class="data-table">
         <thead>
           <tr>
             <th>Identificador</th>
+            <th>CI</th>
             <th>Nombre</th>
             <th>Unidad</th>
             <th>Cargo</th>
+            <th>Relación laboral</th>
             <th>Estado</th>
             <th>Superior vigente</th>
+            <th>Creado</th>
             <th></th>
           </tr>
         </thead>
         <tbody>
-          @for (employee of employees(); track employee.id) {
+          @for (employee of filteredEmployees(); track employee.id) {
             <tr>
               <td>{{ employee.institutionalId }}</td>
+              <td>{{ employee.ci ?? '—' }}</td>
               <td>{{ employee.lastName }}, {{ employee.firstName }}</td>
               <td>{{ employee.departmentName }}</td>
               <td>{{ employee.position }}</td>
+              <td>{{ laborRelationSummary(employee) }}</td>
               <td>
                 <p-tag
                   [value]="statusLabel(employee.employmentStatus)"
@@ -55,6 +110,7 @@
                 />
               </td>
               <td>{{ employee.currentSupervisor?.supervisorName ?? '—' }}</td>
+              <td>{{ formatCreatedAt(employee.createdAt) }}</td>
               <td>
                 <div class="actions">
                   <p-button
@@ -89,166 +145,252 @@
     [visible]="dialogVisible()"
     (visibleChange)="dialogVisible.set($event)"
     [modal]="true"
-    [style]="{ width: '680px' }"
+    [style]="{ width: '720px', maxWidth: '95vw' }"
   >
-    <form class="form-grid" (ngSubmit)="save()">
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-institutional-id">Identificador institucional</label>
-          <input
-            pInputText
-            id="emp-institutional-id"
-            name="institutionalId"
-            [(ngModel)]="form.institutionalId"
-            [disabled]="form.id !== null"
-            maxlength="50"
-          />
-        </div>
-        <div class="field">
-          <label for="emp-department">Unidad organizacional</label>
-          <select id="emp-department" name="departmentId" [(ngModel)]="form.departmentId">
-            <option value="">Seleccione una unidad</option>
-            @for (department of departments(); track department.id) {
-              <option [value]="department.id">{{ department.code }} · {{ department.name }}</option>
-            }
-          </select>
-        </div>
-      </div>
-
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-first-name">Nombres</label>
-          <input
-            pInputText
-            id="emp-first-name"
-            name="firstName"
-            [(ngModel)]="form.firstName"
-            maxlength="100"
-          />
-        </div>
-        <div class="field">
-          <label for="emp-last-name">Apellidos</label>
-          <input
-            pInputText
-            id="emp-last-name"
-            name="lastName"
-            [(ngModel)]="form.lastName"
-            maxlength="100"
-          />
-        </div>
-      </div>
-
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-email">Correo electrónico (opcional)</label>
-          <input
-            pInputText
-            id="emp-email"
-            name="email"
-            type="email"
-            maxlength="254"
-            [(ngModel)]="form.email"
-          />
-        </div>
-        <div class="field">
-          <label for="emp-phone">Teléfono (opcional, máx. 8 dígitos)</label>
-          <input
-            pInputText
-            id="emp-phone"
-            name="phone"
-            inputmode="numeric"
-            maxlength="8"
-            [(ngModel)]="form.phone"
-            (input)="onPhoneInput($event)"
-          />
-        </div>
-      </div>
-
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-position">Cargo</label>
-          <input
-            pInputText
-            id="emp-position"
-            name="position"
-            [(ngModel)]="form.position"
-            maxlength="150"
-          />
-        </div>
-        <div class="field">
-          <label for="emp-status">Estado laboral</label>
-          <select id="emp-status" name="employmentStatus" [(ngModel)]="form.employmentStatus">
-            <option value="ACTIVO">Activo</option>
-            <option value="INACTIVO">Inactivo</option>
-          </select>
-        </div>
-      </div>
-
-      @if (form.id === null) {
+    <form class="form-grid form-grid--dialog" (ngSubmit)="save()">
+      <section class="form-section">
+        <h3 class="form-section__title">Datos personales</h3>
         <div class="form-row">
           <div class="field">
-            <label for="emp-role">Rol en el sistema</label>
-            <select id="emp-role" name="role" [(ngModel)]="form.role">
-              @for (role of accessRoles; track role) {
-                <option [value]="role">{{ roleLabel(role) }}</option>
-              }
-            </select>
-            <small class="muted">
-              Se crea el usuario con este rol; el acceso ADMIN se gestiona aparte.
-            </small>
-          </div>
-          <div class="field">
-            <label for="emp-temporary-password">Contraseña temporal</label>
+            <label for="emp-institutional-id">
+              Identificador institucional <span class="required-mark" aria-hidden="true">*</span>
+            </label>
             <input
               pInputText
-              id="emp-temporary-password"
-              name="temporaryPassword"
-              type="password"
-              autocomplete="new-password"
-              maxlength="128"
-              [(ngModel)]="form.temporaryPassword"
+              id="emp-institutional-id"
+              name="institutionalId"
+              placeholder="Ej. FUN-001"
+              autocomplete="off"
+              [(ngModel)]="form.institutionalId"
+              [disabled]="form.id !== null"
+              maxlength="50"
             />
-            <small class="muted">
-              Mínimo 8 caracteres. El funcionario iniciará sesión con su Identificador
-              institucional y esta contraseña.
-            </small>
+          </div>
+          <div class="field">
+            <label for="emp-ci">CI <span class="required-mark" aria-hidden="true">*</span></label>
+            <input
+              pInputText
+              id="emp-ci"
+              name="ci"
+              placeholder="Ej. 1234567LP"
+              autocomplete="off"
+              [(ngModel)]="form.ci"
+              maxlength="10"
+            />
           </div>
         </div>
-      }
 
-      <div class="form-row">
-        <div class="field">
-          <label for="emp-seniority-date">Fecha reconocida de antigüedad</label>
-          <input
-            pInputText
-            id="emp-seniority-date"
-            name="recognizedSeniorityDate"
-            type="date"
-            [max]="maxSeniorityDate()"
-            [(ngModel)]="form.recognizedSeniorityDate"
-          />
-          <small class="muted">
-            Debe ser anterior al día de hoy; el historial CAS se calcula automáticamente.
-          </small>
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-first-name">Nombres <span class="required-mark" aria-hidden="true">*</span></label>
+            <input
+              pInputText
+              id="emp-first-name"
+              name="firstName"
+              autocomplete="off"
+              [(ngModel)]="form.firstName"
+              maxlength="100"
+            />
+          </div>
+          <div class="field">
+            <label for="emp-last-name">Apellidos <span class="required-mark" aria-hidden="true">*</span></label>
+            <input
+              pInputText
+              id="emp-last-name"
+              name="lastName"
+              autocomplete="off"
+              [(ngModel)]="form.lastName"
+              maxlength="100"
+            />
+          </div>
         </div>
-      </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-email">Correo electrónico</label>
+            <input
+              pInputText
+              id="emp-email"
+              name="email"
+              type="email"
+              placeholder="nombre@agemed.bo"
+              autocomplete="off"
+              maxlength="254"
+              [(ngModel)]="form.email"
+            />
+          </div>
+          <div class="field">
+            <label for="emp-phone">Teléfono</label>
+            <input
+              pInputText
+              id="emp-phone"
+              name="phone"
+              inputmode="numeric"
+              placeholder="70000000"
+              maxlength="8"
+              [(ngModel)]="form.phone"
+              (input)="onPhoneInput($event)"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="form-section">
+        <h3 class="form-section__title">Datos laborales</h3>
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-department">
+              Unidad organizacional <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <select id="emp-department" name="departmentId" [(ngModel)]="form.departmentId">
+              <option value="">Seleccione una unidad</option>
+              @for (department of departments(); track department.id) {
+                <option [value]="department.id">{{ department.code }} · {{ department.name }}</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="emp-position">Cargo <span class="required-mark" aria-hidden="true">*</span></label>
+            <input
+              pInputText
+              id="emp-position"
+              name="position"
+              placeholder="Ej. Analista"
+              autocomplete="off"
+              [(ngModel)]="form.position"
+              maxlength="150"
+            />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-status">Estado laboral</label>
+            <select id="emp-status" name="employmentStatus" [(ngModel)]="form.employmentStatus">
+              <option value="ACTIVO">Activo</option>
+              <option value="INACTIVO">Inactivo</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="emp-seniority-date">
+              Fecha reconocida de antigüedad <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <input
+              pInputText
+              id="emp-seniority-date"
+              name="recognizedSeniorityDate"
+              type="date"
+              [max]="maxSeniorityDate()"
+              [(ngModel)]="form.recognizedSeniorityDate"
+            />
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="emp-labor-relation">
+              Relación laboral <span class="required-mark" aria-hidden="true">*</span>
+            </label>
+            <select
+              id="emp-labor-relation"
+              name="laborRelationType"
+              [(ngModel)]="form.laborRelationType"
+            >
+              <option value="">Seleccione una relación</option>
+              @for (type of laborRelationTypes; track type) {
+                <option [value]="type">{{ laborRelationLabels[type] }}</option>
+              }
+            </select>
+          </div>
+          @if (form.laborRelationType === 'ITEM') {
+            <div class="field">
+              <label for="emp-item-number">Número de ítem</label>
+              <input
+                pInputText
+                id="emp-item-number"
+                name="itemNumber"
+                type="number"
+                min="1"
+                step="1"
+                [(ngModel)]="form.itemNumber"
+              />
+            </div>
+          } @else if (form.laborRelationType === 'EVENTUAL') {
+            <div class="field">
+              <label for="emp-eventual-months">Tiempo en meses</label>
+              <input
+                pInputText
+                id="emp-eventual-months"
+                name="eventualMonths"
+                type="number"
+                min="1"
+                max="11"
+                step="1"
+                [(ngModel)]="form.eventualMonths"
+              />
+            </div>
+          } @else if (form.laborRelationType === 'CONTRATO') {
+            <div class="field">
+              <label for="emp-contract-relation">Tipo de contrato</label>
+              <select
+                id="emp-contract-relation"
+                name="contractRelationType"
+                [(ngModel)]="form.contractRelationType"
+              >
+                <option value="">Seleccione una opción</option>
+                @for (type of contractRelationTypes; track type) {
+                  <option [value]="type">{{ contractRelationLabels[type] }}</option>
+                }
+              </select>
+            </div>
+          }
+        </div>
+      </section>
+
+      @if (form.id === null) {
+        <section class="form-section">
+          <h3 class="form-section__title">Acceso al sistema</h3>
+          <div class="form-row">
+            <div class="field">
+              <label for="emp-role">Rol en el sistema</label>
+              <select id="emp-role" name="role" [(ngModel)]="form.role">
+                @for (role of accessRoles; track role) {
+                  <option [value]="role">{{ roleLabel(role) }}</option>
+                }
+              </select>
+            </div>
+            <div class="field">
+              <label for="emp-temporary-password">Contraseña temporal</label>
+              <input
+                pInputText
+                id="emp-temporary-password"
+                name="temporaryPassword"
+                type="password"
+                autocomplete="new-password"
+                maxlength="128"
+                [(ngModel)]="form.temporaryPassword"
+              />
+            </div>
+          </div>
+        </section>
+      }
 
       @if (formError(); as message) {
         <p class="error" role="alert">{{ message }}</p>
       }
 
-      <div class="actions">
-        <p-button
-          label="Guardar"
-          icon="pi pi-check"
-          [loading]="submitting()"
-          (onClick)="save()"
-        />
+      <div class="dialog-actions">
         <p-button
           label="Cancelar"
           severity="secondary"
           [text]="true"
           (onClick)="dialogVisible.set(false)"
+        />
+        <p-button
+          label="Guardar"
+          icon="pi pi-check"
+          [loading]="submitting()"
+          (onClick)="save()"
         />
       </div>
     </form>
@@ -264,10 +406,12 @@
 >
   @if (detailEmployee(); as employee) {
     <div class="form-row">
-      <div><strong>Identificador:</strong> {{ employee.institutionalId }}</div>
+      <div><strong>Identificador institucional:</strong> {{ employee.institutionalId }}</div>
+      <div><strong>CI:</strong> {{ employee.ci ?? '—' }}</div>
       <div><strong>Nombre:</strong> {{ employee.firstName }} {{ employee.lastName }}</div>
       <div><strong>Unidad:</strong> {{ employee.departmentName }}</div>
       <div><strong>Cargo:</strong> {{ employee.position }}</div>
+      <div><strong>Relación laboral:</strong> {{ laborRelationSummary(employee) }}</div>
       <div><strong>Estado:</strong> {{ statusLabel(employee.employmentStatus) }}</div>
       <div><strong>Antigüedad reconocida:</strong> {{ employee.recognizedSeniorityDate }}</div>
       <div><strong>Superior vigente:</strong> {{ employee.currentSupervisor?.supervisorName ?? '—' }}</div>
@@ -295,6 +439,7 @@
               <th>Estado</th>
               <th>Unidad</th>
               <th>Cargo</th>
+              <th>Relación laboral</th>
               <th>Antigüedad reconocida</th>
               <th>Notas</th>
             </tr>
@@ -306,6 +451,7 @@
                 <td>{{ statusLabel(record.employmentStatus) }}</td>
                 <td>{{ record.departmentName }}</td>
                 <td>{{ record.position }}</td>
+                <td>{{ laborRelationSummary(record) }}</td>
                 <td>{{ record.recognizedSeniorityDate }}</td>
                 <td>{{ record.notes ?? '—' }}</td>
               </tr>

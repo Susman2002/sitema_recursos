@@ -37,11 +37,12 @@ function localYesterday(): string {
   return `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
 }
 
-function employeeFixture(): Employee {
+function employeeFixture(overrides: Partial<Employee> = {}): Employee {
   return {
     id: EMPLOYEE_ID,
     userId: null,
     institutionalId: 'FUN-001',
+    ci: '4567890LP',
     firstName: 'Ana María',
     lastName: 'Quispe Rojas',
     email: 'ana.quispe@agemed.test',
@@ -52,9 +53,14 @@ function employeeFixture(): Employee {
     hireDate: '2020-01-02',
     recognizedSeniorityDate: '2020-01-02',
     employmentStatus: 'ACTIVO',
+    laborRelationType: 'ITEM',
+    itemNumber: 10,
+    eventualMonths: null,
+    contractRelationType: null,
     currentSupervisor: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
   };
 }
 
@@ -107,6 +113,7 @@ interface EmployeesPageInternals {
   form: {
     id: string | null;
     institutionalId: string;
+    ci: string;
     firstName: string;
     lastName: string;
     email: string;
@@ -115,6 +122,10 @@ interface EmployeesPageInternals {
     position: string;
     recognizedSeniorityDate: string;
     employmentStatus: 'ACTIVO' | 'INACTIVO';
+    laborRelationType: 'ITEM' | 'EVENTUAL' | 'CONTRATO' | '';
+    itemNumber: string;
+    eventualMonths: string;
+    contractRelationType: 'ESTATUTARIA' | 'ADMINISTRATIVA_CIVIL' | '';
     role: 'RRHH' | 'APROBADOR' | 'FUNCIONARIO';
     temporaryPassword: string;
   };
@@ -128,17 +139,21 @@ interface EmployeesPageInternals {
   };
   formError: () => string | null;
   detailSchedulesSuccess: () => string | null;
+  filteredEmployees: () => Employee[];
   openCreate(): void;
   openEdit(employee: Employee): void;
   openDetail(employee: Employee): void;
   save(): void;
   assignSchedule(): void;
   onPhoneInput(event: Event): void;
+  onSearchChange(value: string): void;
+  onDepartmentFilterChange(event: Event): void;
+  clearFilters(): void;
   sanitizePhone(value: string): string;
   maxSeniorityDate(): string;
 }
 
-async function setup(): Promise<{
+async function setup(initialEmployees: Employee[] = []): Promise<{
   fixture: ComponentFixture<EmployeesPage>;
   httpMock: HttpTestingController;
   component: EmployeesPageInternals;
@@ -165,7 +180,7 @@ async function setup(): Promise<{
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
   ]);
-  httpMock.expectOne('/api/employees').flush([]);
+  httpMock.expectOne('/api/employees').flush(initialEmployees);
   await fixture.whenStable();
   fixture.detectChanges();
   return {
@@ -176,6 +191,78 @@ async function setup(): Promise<{
 }
 
 describe('EmployeesPage', () => {
+  it('filtra por nombre, CI y departamento y ordena por fecha de creación descendente', async () => {
+    const older = employeeFixture({
+      id: 'emp-older',
+      institutionalId: 'FUN-010',
+      ci: '1111111',
+      firstName: 'Carlos',
+      lastName: 'Antiguo',
+      departmentId: 'dept-a',
+      departmentName: 'Unidad A',
+      createdAt: '2026-01-02T00:00:00.000Z',
+    });
+    const newer = employeeFixture({
+      id: 'emp-newer',
+      institutionalId: 'FUN-011',
+      ci: '2222222LP',
+      firstName: 'Lucía',
+      lastName: 'Reciente',
+      departmentId: 'dept-b',
+      departmentName: 'Unidad B',
+      createdAt: '2026-12-20T00:00:00.000Z',
+    });
+    const middle = employeeFixture({
+      id: 'emp-middle',
+      institutionalId: 'FUN-012',
+      ci: '3333333',
+      firstName: 'Pedro',
+      lastName: 'Medio',
+      departmentId: 'dept-a',
+      departmentName: 'Unidad A',
+      createdAt: '2026-06-15T00:00:00.000Z',
+    });
+    const { fixture, httpMock, component } = await setup([older, newer, middle]);
+    try {
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual([
+        'emp-newer',
+        'emp-middle',
+        'emp-older',
+      ]);
+
+      component.onSearchChange('lucía');
+      fixture.detectChanges();
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual(['emp-newer']);
+
+      component.onSearchChange('2222222lp');
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual(['emp-newer']);
+
+      component.onSearchChange('unidad a');
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual([
+        'emp-middle',
+        'emp-older',
+      ]);
+
+      component.clearFilters();
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual([
+        'emp-newer',
+        'emp-middle',
+        'emp-older',
+      ]);
+
+      component.onDepartmentFilterChange({ target: { value: 'dept-a' } } as unknown as Event);
+      expect(component.filteredEmployees().map((employee) => employee.id)).toEqual([
+        'emp-middle',
+        'emp-older',
+      ]);
+      fixture.detectChanges();
+      expect(document.body.textContent).toContain('2 de 3 funcionarios');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
   it('valida nombres, teléfono, correo y antigüedad y crea sin fecha de ingreso', async () => {
     const { fixture, httpMock, component } = await setup();
     try {
@@ -207,15 +294,31 @@ describe('EmployeesPage', () => {
 
       Object.assign(component.form, {
         institutionalId: 'FUN-002',
+        ci: '4567890lp',
         firstName: 'Ana 1',
         lastName: 'Pérez',
         email: 'ana.perez@agemed.test',
         phone: '70001234',
         position: 'Analista',
         recognizedSeniorityDate: '2024-01-10',
+        laborRelationType: 'ITEM',
+        itemNumber: '10',
         role: 'RRHH',
         temporaryPassword: 'Temporal-2026!',
       });
+
+      component.form.ci = 'AB123456';
+      component.save();
+      expect(component.formError()).toBe(
+        'El CI debe tener entre 6 y 10 caracteres, solo números y letras al final (nunca al inicio).',
+      );
+      component.form.ci = '1234567L1';
+      component.save();
+      expect(component.formError()).toBe(
+        'El CI debe tener entre 6 y 10 caracteres, solo números y letras al final (nunca al inicio).',
+      );
+      component.form.ci = '4567890lp';
+
       component.save();
       expect(component.formError()).toBe('Los nombres solo pueden contener letras y espacios.');
       httpMock.expectNone('/api/employees');
@@ -262,6 +365,7 @@ describe('EmployeesPage', () => {
       expect(create.request.method).toBe('POST');
       expect(create.request.body).toEqual({
         institutionalId: 'FUN-002',
+        ci: '4567890LP',
         firstName: 'Ana María',
         lastName: 'Pérez Gutiérrez',
         email: 'ana.perez@agemed.test',
@@ -270,6 +374,10 @@ describe('EmployeesPage', () => {
         position: 'Analista',
         recognizedSeniorityDate: '2024-01-10',
         employmentStatus: 'ACTIVO',
+        laborRelationType: 'ITEM',
+        itemNumber: 10,
+        eventualMonths: null,
+        contractRelationType: null,
         role: 'RRHH',
         temporaryPassword: 'Temporal-2026!',
       });
@@ -277,6 +385,126 @@ describe('EmployeesPage', () => {
       create.flush(employeeFixture());
       fixture.detectChanges();
       expect(component.success()).toContain('FUN-002');
+      httpMock.expectOne('/api/employees').flush([]);
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('valida relación laboral Item, Eventual y Contrato', async () => {
+    const { fixture, httpMock, component } = await setup();
+    try {
+      component.openCreate();
+      fixture.detectChanges();
+      Object.assign(component.form, {
+        institutionalId: 'FUN-003',
+        ci: '4567891',
+        firstName: 'Luis',
+        lastName: 'Prueba',
+        position: 'Analista',
+        recognizedSeniorityDate: '2024-01-10',
+        role: 'FUNCIONARIO',
+        temporaryPassword: 'Temporal-2026!',
+      });
+
+      component.save();
+      expect(component.formError()).toBe('Seleccione la relación laboral del funcionario.');
+
+      component.form.laborRelationType = 'ITEM';
+      component.form.itemNumber = '0';
+      component.save();
+      expect(component.formError()).toContain('entero positivo');
+
+      component.form.laborRelationType = 'EVENTUAL';
+      component.form.eventualMonths = '12';
+      component.save();
+      expect(component.formError()).toContain('entre 1 y 11');
+
+      component.form.laborRelationType = 'CONTRATO';
+      component.form.contractRelationType = '';
+      component.save();
+      expect(component.formError()).toContain('Relación Estatutaria');
+
+      component.form.contractRelationType = 'ESTATUTARIA';
+      component.save();
+      const create = httpMock.expectOne('/api/employees');
+      expect(create.request.method).toBe('POST');
+      expect(create.request.body).toMatchObject({
+        institutionalId: 'FUN-003',
+        ci: '4567891',
+        laborRelationType: 'CONTRATO',
+        itemNumber: null,
+        eventualMonths: null,
+        contractRelationType: 'ESTATUTARIA',
+      });
+      create.flush(
+        employeeFixture({
+          laborRelationType: 'CONTRATO',
+          itemNumber: null,
+          contractRelationType: 'ESTATUTARIA',
+        }),
+      );
+      httpMock.expectOne('/api/employees').flush([]);
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('guarda Item y Eventual cuando los inputs numéricos entregan números', async () => {
+    const { fixture, httpMock, component } = await setup();
+    try {
+      component.openCreate();
+      fixture.detectChanges();
+      Object.assign(component.form, {
+        institutionalId: 'FUN-004',
+        ci: '4567892',
+        firstName: 'Luis',
+        lastName: 'Prueba',
+        position: 'Analista',
+        recognizedSeniorityDate: '2024-01-10',
+        laborRelationType: 'ITEM',
+        itemNumber: 10,
+        role: 'FUNCIONARIO',
+        temporaryPassword: 'Temporal-2026!',
+      });
+
+      component.save();
+      const itemCreate = httpMock.expectOne('/api/employees');
+      expect(itemCreate.request.body).toMatchObject({
+        laborRelationType: 'ITEM',
+        itemNumber: 10,
+        eventualMonths: null,
+        contractRelationType: null,
+      });
+      itemCreate.flush(employeeFixture({ laborRelationType: 'ITEM', itemNumber: 10 }));
+      httpMock.expectOne('/api/employees').flush([]);
+
+      component.openCreate();
+      fixture.detectChanges();
+      Object.assign(component.form, {
+        institutionalId: 'FUN-005',
+        ci: '4567893',
+        firstName: 'Luis',
+        lastName: 'Prueba',
+        position: 'Analista',
+        recognizedSeniorityDate: '2024-01-10',
+        laborRelationType: 'EVENTUAL',
+        eventualMonths: 6,
+        role: 'FUNCIONARIO',
+        temporaryPassword: 'Temporal-2026!',
+      });
+
+      component.save();
+      const eventualCreate = httpMock.expectOne('/api/employees');
+      expect(eventualCreate.request.body).toMatchObject({
+        laborRelationType: 'EVENTUAL',
+        itemNumber: null,
+        eventualMonths: 6,
+        contractRelationType: null,
+      });
+      eventualCreate.flush(employeeFixture({ laborRelationType: 'EVENTUAL', eventualMonths: 6 }));
       httpMock.expectOne('/api/employees').flush([]);
       httpMock.verify();
     } finally {
@@ -315,6 +543,8 @@ describe('EmployeesPage', () => {
       expect(bodyText).not.toContain('Ingreso:');
       expect(bodyText).not.toContain('Registrar CAS');
       expect(bodyText).not.toContain('Referencia de respaldo');
+      expect(bodyText).toContain('CI: 4567890LP');
+      expect(bodyText).toContain('Identificador institucional: FUN-001');
       expect(bodyText).toContain('Historial CAS de antigüedad');
       expect(bodyText).toContain('Se calcula automáticamente');
       expect(bodyText).toContain('CAS 2 a 5');
@@ -322,6 +552,7 @@ describe('EmployeesPage', () => {
       expect(bodyText).toContain('Vigente');
       expect(bodyText).toContain('Finalizado');
       expect(bodyText).toContain('Escala v1 (Pendiente RR. HH.)');
+      expect(bodyText).toContain('Item N° 10');
       const replaceCheckbox = document.querySelector<HTMLInputElement>('#detail-schedule-replace');
       expect(replaceCheckbox?.checked).toBe(true);
 

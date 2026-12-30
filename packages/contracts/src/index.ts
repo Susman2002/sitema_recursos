@@ -154,6 +154,34 @@ export interface UpdateDepartmentRequest {
 
 export type EmploymentStatus = 'ACTIVO' | 'INACTIVO';
 
+export type LaborRelationType = 'ITEM' | 'EVENTUAL' | 'CONTRATO';
+
+export const LABOR_RELATION_TYPES: readonly LaborRelationType[] = [
+  'ITEM',
+  'EVENTUAL',
+  'CONTRATO',
+];
+
+export type ContractRelationType = 'ESTATUTARIA' | 'ADMINISTRATIVA_CIVIL';
+
+export const CONTRACT_RELATION_TYPES: readonly ContractRelationType[] = [
+  'ESTATUTARIA',
+  'ADMINISTRATIVA_CIVIL',
+];
+
+/**
+ * Relación laboral del funcionario.
+ * - ITEM: itemNumber entero positivo.
+ * - EVENTUAL: eventualMonths entero entre 1 y 11.
+ * - CONTRATO: contractRelationType ESTATUTARIA o ADMINISTRATIVA_CIVIL.
+ */
+export interface LaborRelationInfo {
+  laborRelationType: LaborRelationType | null;
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: ContractRelationType | null;
+}
+
 export interface SupervisorAssignment {
   id: string;
   employeeId: string;
@@ -165,10 +193,11 @@ export interface SupervisorAssignment {
   createdAt: string;
 }
 
-export interface Employee {
+export interface Employee extends LaborRelationInfo {
   id: string;
   userId: string | null;
   institutionalId: string;
+  ci: string | null;
   firstName: string;
   lastName: string;
   email: string | null;
@@ -186,6 +215,8 @@ export interface Employee {
 
 export interface CreateEmployeeRequest {
   institutionalId: string;
+  /** CI: 6 a 10 caracteres, solo números con letras opcionales únicamente al final. */
+  ci: string;
   firstName: string;
   lastName: string;
   email?: string | null;
@@ -196,6 +227,10 @@ export interface CreateEmployeeRequest {
   hireDate?: string;
   recognizedSeniorityDate: string;
   employmentStatus?: EmploymentStatus;
+  laborRelationType: LaborRelationType;
+  itemNumber?: number | null;
+  eventualMonths?: number | null;
+  contractRelationType?: ContractRelationType | null;
   userId?: string | null;
   /** Rol inicial del acceso; debe enviarse junto con temporaryPassword. */
   role?: EmployeeAccessRole;
@@ -204,6 +239,7 @@ export interface CreateEmployeeRequest {
 }
 
 export interface UpdateEmployeeRequest {
+  ci?: string;
   firstName?: string;
   lastName?: string;
   email?: string | null;
@@ -213,6 +249,10 @@ export interface UpdateEmployeeRequest {
   hireDate?: string;
   recognizedSeniorityDate?: string;
   employmentStatus?: EmploymentStatus;
+  laborRelationType?: LaborRelationType | null;
+  itemNumber?: number | null;
+  eventualMonths?: number | null;
+  contractRelationType?: ContractRelationType | null;
 }
 
 export interface CreateSupervisorAssignmentRequest {
@@ -227,7 +267,7 @@ export interface UpdateSupervisorAssignmentRequest {
   notes?: string | null;
 }
 
-export interface EmploymentRecord {
+export interface EmploymentRecord extends LaborRelationInfo {
   id: string;
   employeeId: string;
   effectiveDate: string;
@@ -590,7 +630,7 @@ export interface CalendarRangeCheck {
 
 export interface CalendarSettings {
   holidayInVacationRangePolicy: HolidayPolicy | null;
-  holidayPolicyPending: true;
+  holidayPolicyPending: boolean;
   accrualEngineEnabled: false;
   updatedAt: string | null;
   notes: string[];
@@ -909,11 +949,19 @@ export interface VacationRequestAttachment {
   createdBy: string;
 }
 
-export interface VacationRequest {
-  id: string;
+export interface VacationRequestEmployeeHeader extends LaborRelationInfo {
   employeeId: string;
+  /** Identificador institucional / usuario de acceso (no es el CI). */
   institutionalId: string;
+  /** CI del funcionario; puede ser null en registros legados sin CI cargado. */
+  ci: string | null;
   employeeName: string;
+  departmentName: string;
+  position: string;
+}
+
+export interface VacationRequest extends VacationRequestEmployeeHeader {
+  id: string;
   vacationType: VacationRequestType;
   year: number;
   days: string | null;
@@ -1025,7 +1073,7 @@ export interface VacationRequestPreviewIssue {
   date?: string;
 }
 
-export interface VacationRequestPreview {
+export interface VacationRequestPreview extends VacationRequestEmployeeHeader {
   vacationType: VacationRequestType;
   year: number;
   startDate: string | null;
@@ -1037,6 +1085,7 @@ export interface VacationRequestPreview {
   firstMarkTime: string | null;
   secondMarkTime: string | null;
   modality: TwoHoursModality | null;
+  justification: string | null;
   justificationRequired: boolean;
   attachmentRequired: boolean;
   markToleranceMinutes: number;

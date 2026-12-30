@@ -144,14 +144,20 @@ export async function loadCalendarSettings(db: Db): Promise<CalendarSettings> {
   );
   const row = result.rows[0];
   const policy = row && isHolidayPolicy(row.value) ? row.value : null;
+  const policyNote =
+    policy === 'EXCLUIR'
+      ? 'Política vigente de feriado dentro de vacaciones: EXCLUIR (el feriado no descuenta saldo).'
+      : policy === 'BLOQUEAR'
+        ? 'Política vigente de feriado dentro de vacaciones: BLOQUEAR (impide rangos con feriados hábiles).'
+        : 'La política de feriado dentro de vacaciones está sin definir; los rangos con feriados hábiles se bloquean.';
   return {
     holidayInVacationRangePolicy: policy,
-    holidayPolicyPending: true,
+    holidayPolicyPending: policy === null,
     accrualEngineEnabled: false,
     updatedAt: row ? row.updated_at.toISOString() : null,
     notes: [
-      'El parámetro de feriado dentro de vacaciones no tiene valor por defecto (pendiente #1).',
-      'Mientras no se defina, los rangos de vacaciones con feriados hábiles quedan bloqueados.',
+      policyNote,
+      'El permiso con goce de haberes no se permite en días feriados ni fines de semana.',
       'El motor de devengamiento permanece desactivado (pendiente #2).',
     ],
   };
@@ -754,7 +760,7 @@ export async function checkRangeWithDb(
     errors.push({
       code: 'HOLIDAY_POLICY_UNDEFINED',
       message:
-        'La política de feriado dentro de un rango de vacaciones no está definida (pendiente #1); el rango se bloquea.',
+        'La política de feriado dentro de un rango de vacaciones no está definida; el rango se bloquea.',
       date: holidaysInRange[0]?.date,
     });
     return {

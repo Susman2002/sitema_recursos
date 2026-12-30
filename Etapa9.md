@@ -4,7 +4,7 @@
 **Fecha:** 24 de diciembre de 2026  
 **Rama de trabajo:** `etapa-9` (creada desde `etapa-8`)  
 **Estado:** Cierre de funcionalidades y validación final  
-**Migración:** Ninguna (validación sobre esquema existente)  
+**Migración:** `0010_feriados_oficiales_2026_2027.sql` (política `EXCLUIR` y calendario oficial 2026/2027; esquema validado sobre migraciones `0006`–`0009`)
 
 **Alcance del plan:** Etapa 9 (Fases de cierre, validación institucional y entrega final).
 
@@ -16,9 +16,9 @@ Según la matriz de requisitos y el plan de desarrollo, la Etapa 9 comprende las
 
 | Actividad | Descripción | Estado actual |
 | --- | --- | --- |
-| **Validación de funcionalidades** | Verificación de que todos los flujos implementados en Etapas 5-8 funcionen correctamente en integración | Hecho (71/71 tests API, 32/32 tests web) |
+| **Validación de funcionalidades** | Verificación de que todos los flujos implementados en Etapas 5-8 funcionen correctamente en integración | Hecho (77/77 tests API, 39/39 tests web) |
 | **Validación de reports** | Conciliación de saldos, reportes por rol, y esquemas NUMERIC/DECIMAL | Hecho (migración 0008 aplicada, tests passing) |
-| **Revisión de pendientes** | Confirmación o cierre de los 12 ítems pendientes de la matriz #1-#12 | En revisión |
+| **Revisión de pendientes** | Confirmación o cierre de los 12 ítems pendientes de la matriz #1-#12 | En revisión (#1 confirmado el 28/12/2026; #2–#12 documentados) |
 | **Entrega al responsable** | Entrega del código, documentación y base de datos en estado listo para producción | Pendiente aprobación |
 | **Firma de validación** | Confirmación formal de que el sistema cumple con los requisitos | Pendiente RRHH/ADMIN |
 
@@ -35,7 +35,7 @@ Según el `PLAN_DESARROLLO_AGENTES_IA.md`, la Etapa 9 comprende:
 
 | # | Tema | Acción en Etapa 9 |
 |---|------|-------------------|
-| #1 | Feriado dentro de vacaciones: `EXCLUIR` o `BLOQUEAR` | Parámetro sin valor por defecto; funcionalidad configurable |
+| #1 | Feriado dentro de vacaciones: `EXCLUIR` o `BLOQUEAR` | **Confirmado (28/12/2026):** `EXCLUIR` fijado por migración `0010`; permiso en feriado bloqueado; calendario oficial 2026/2027 cargado; `BLOQUEAR`/`NULL` siguen soportados como configuración/defensa |
 | #2 | Fórmula de devengamiento, precisión y redondeo | Motor desactivado (`accrual_engine_enabled = false`) |
 | #3 | Vacación a cuenta cuando todo el saldo está reservado | Rechazo por saldo insuficiente; RRHH definirá liberación |
 | #4 | Plazo del rechazo automático | Tarea desactivada; plazo en parámetro sin activar |
@@ -77,7 +77,9 @@ Según el `PLAN_DESARROLLO_AGENTES_IA.md`, la Etapa 9 comprende:
 - Migración 0006: `vacation_request_status_history`, constraints de estados, `vacation_reprogramming_requests`, `vacation_programming_versions` ✅
 - Migración 0007: `correlativo_anual` en `vacation_requests`, `vacation_request_qr_codes` ✅
 - Migración 0008: `build_conciliation_summary` function ✅
-- Parámetros del sistema: `auto_reject_elaborado_enabled = false`, `auto_reject_elaborado_timeout_hours = null` ✅
+- Migración 0009: `users.username` obligatorio y único ✅
+- Migración 0010: política de feriados en vacaciones `EXCLUIR`, gestiones `Gestión 2026`/`Gestión 2027` y feriados nacionales oficiales/propuesta ✅
+- Parámetros del sistema: `auto_reject_elaborado_enabled = false`, `auto_reject_elaborado_timeout_hours = null`, `accrual_engine_enabled = false`, `holiday_in_vacation_range_policy = "EXCLUIR"` ✅
 
 ### 2.3 Sin pull request
 
@@ -93,12 +95,12 @@ Según el `PLAN_DESARROLLO_AGENTES_IA.md`, la Etapa 9 comprende:
 
 | Comprobación | Comando | Resultado |
 | --- | --- | --- |
-| Migraciones | `npm run migrate -w api` | `0006`, `0007`, `0008` aplicadas |
+| Migraciones | `npm run migrate -w api` | `0001` a `0010` aplicadas en `schema_migrations`; `0010` aplicada el 28/12/2026 |
 | Contratos | `npm run build -w @rrhh/contracts` | OK |
 | Lint | `npm run lint` | 0 errores |
 | Typecheck | `npm run typecheck` | OK en contracts, api y web |
-| Pruebas API | `npm run test -w api` | **71/71** pruebas aprobadas |
-| Pruebas web | `npm run test -w web -- --watch=false` | **32/32** pruebas aprobadas |
+| Pruebas API | `npm run test -w api` | **77/77** pruebas aprobadas |
+| Pruebas web | `npm run test -w web -- --watch=false` | **39/39** pruebas aprobadas |
 
 ### 3.2 Pruebas de validación adicionales (manuales)
 

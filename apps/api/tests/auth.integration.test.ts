@@ -54,10 +54,16 @@ interface UserResult {
 interface EmployeeResult {
   id: string;
   userId: string | null;
+  institutionalId: string;
+  ci: string | null;
   position: string;
   hireDate: string;
   phone: string | null;
   employmentStatus: string;
+  laborRelationType: 'ITEM' | 'EVENTUAL' | 'CONTRATO' | null;
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: 'ESTATUTARIA' | 'ADMINISTRATIVA_CIVIL' | null;
   currentSupervisor: { id: string; supervisorId: string } | null;
 }
 
@@ -84,6 +90,10 @@ interface AuditEntry {
 interface HistoryEntry {
   id: string;
   position: string;
+  laborRelationType: 'ITEM' | 'EVENTUAL' | 'CONTRATO' | null;
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: 'ESTATUTARIA' | 'ADMINISTRATIVA_CIVIL' | null;
 }
 
 function must<T>(value: T | null | undefined, message: string): T {
@@ -507,8 +517,11 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         token: rrhhToken,
         body: {
           institutionalId: `NOD-${suffix}`,
+          ci: '1234567',
           firstName: 'Sin',
           lastName: 'Unidad',
+          laborRelationType: 'ITEM',
+          itemNumber: 1,
           departmentId: randomUUID(),
           position: 'Prueba',
           hireDate: '2024-01-10',
@@ -522,8 +535,11 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         token: rrhhToken,
         body: {
           institutionalId: `FEC-${suffix}`,
+          ci: '1234567',
           firstName: 'Fecha',
           lastName: 'Invalida',
+          laborRelationType: 'ITEM',
+          itemNumber: 1,
           departmentId,
           position: 'Prueba',
           hireDate: '2024-02-30',
@@ -540,8 +556,11 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           token: rrhhToken,
           body: {
             institutionalId: `NOM-${suffix}`,
+            ci: '1234567',
             firstName: 'Nombre',
             lastName: 'Apellido',
+            laborRelationType: 'ITEM',
+            itemNumber: 1,
             departmentId,
             position: 'Prueba',
             recognizedSeniorityDate: '2024-01-10',
@@ -558,9 +577,12 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           token: rrhhToken,
           body: {
             institutionalId: `TEL-${suffix}`,
+            ci: '1234567',
             firstName: 'Teléfono',
             lastName: 'Invalido',
             phone: invalidPhone,
+            laborRelationType: 'ITEM',
+            itemNumber: 1,
             departmentId,
             position: 'Prueba',
             recognizedSeniorityDate: '2024-01-10',
@@ -575,9 +597,12 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         token: rrhhToken,
         body: {
           institutionalId: `COR-${suffix}`,
+          ci: '1234567',
           firstName: 'Correo',
           lastName: 'Invalido',
           email: 'correo-sin-arroba',
+          laborRelationType: 'ITEM',
+          itemNumber: 1,
           departmentId,
           position: 'Prueba',
           recognizedSeniorityDate: '2024-01-10',
@@ -587,6 +612,43 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.equal(invalidEmail.body.error.code, 'VALIDATION_ERROR');
       assert.match(invalidEmail.body.error.message, /correo/i);
 
+      const missingCi = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          institutionalId: `CIM-${suffix}`,
+          firstName: 'Sin',
+          lastName: 'Ci',
+          laborRelationType: 'ITEM',
+          itemNumber: 1,
+          departmentId,
+          position: 'Prueba',
+          recognizedSeniorityDate: '2024-01-10',
+        },
+      });
+      assert.equal(missingCi.status, 400);
+      assert.equal(missingCi.body.error.code, 'VALIDATION_ERROR');
+      assert.match(missingCi.body.error.message, /ci/i);
+
+      for (const invalidCi of ['12345', '12345678901', 'AB123456', '1234AB56', '1234567L1']) {
+        const invalidCiResult = await request<ErrorBody>('POST', '/api/employees', {
+          token: rrhhToken,
+          body: {
+            institutionalId: `CIV-${suffix}`,
+            ci: invalidCi,
+            firstName: 'Ci',
+            lastName: 'Invalido',
+            laborRelationType: 'ITEM',
+            itemNumber: 1,
+            departmentId,
+            position: 'Prueba',
+            recognizedSeniorityDate: '2024-01-10',
+          },
+        });
+        assert.equal(invalidCiResult.status, 400, invalidCi);
+        assert.equal(invalidCiResult.body.error.code, 'VALIDATION_ERROR', invalidCi);
+        assert.match(invalidCiResult.body.error.message, /ci/i, invalidCi);
+      }
+
       const localNow = new Date();
       const todayIso = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
       for (const invalidSeniorityDate of [todayIso, '2099-01-10']) {
@@ -594,8 +656,11 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           token: rrhhToken,
           body: {
             institutionalId: `ANT-${suffix}`,
+            ci: '1234567',
             firstName: 'Fecha',
             lastName: 'Futura',
+            laborRelationType: 'ITEM',
+            itemNumber: 1,
             departmentId,
             position: 'Prueba',
             recognizedSeniorityDate: invalidSeniorityDate,
@@ -609,10 +674,13 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
         token: rrhhToken,
         body: {
           institutionalId: `VAL-${suffix}`,
+          ci: '7654321lp',
           firstName: 'María José',
           lastName: 'Pérez Gutiérrez',
           email: `valido.${key}@pruebas.agemed.test`,
           phone: '70001234',
+          laborRelationType: 'ITEM',
+          itemNumber: 12,
           departmentId,
           position: 'Prueba',
           recognizedSeniorityDate: '2024-01-10',
@@ -622,13 +690,17 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       createdEmployeeIds.push(validEmployee.body.id);
       assert.equal(validEmployee.body.hireDate, '2024-01-10');
       assert.equal(validEmployee.body.phone, '70001234');
+      assert.equal(validEmployee.body.ci, '7654321LP');
     });
 
     await t.test('funcionarios, historial y jerarquía con vigencia', async () => {
       const baseEmployee = {
+        ci: '1122334',
         departmentId,
         hireDate: '2020-01-15',
         recognizedSeniorityDate: '2020-01-15',
+        laborRelationType: 'ITEM',
+        itemNumber: 15,
       };
       const createApprover = await request<EmployeeResult>('POST', '/api/employees', {
         token: rrhhToken,
@@ -799,6 +871,23 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.equal(updatedEmployee.status, 200);
       assert.equal(updatedEmployee.body.position, 'Analista Senior');
 
+      const invalidCiUpdate = await request<ErrorBody>(
+        'PATCH',
+        `/api/employees/${empFuncId}`,
+        { token: rrhhToken, body: { ci: 'LP123456' } },
+      );
+      assert.equal(invalidCiUpdate.status, 400);
+      assert.equal(invalidCiUpdate.body.error.code, 'VALIDATION_ERROR');
+      assert.match(invalidCiUpdate.body.error.message, /ci/i);
+
+      const updatedCi = await request<EmployeeResult>(
+        'PATCH',
+        `/api/employees/${empFuncId}`,
+        { token: rrhhToken, body: { ci: '9988776ab' } },
+      );
+      assert.equal(updatedCi.status, 200);
+      assert.equal(updatedCi.body.ci, '9988776AB');
+
       const historyAfter = await request<HistoryEntry[]>(
         'GET',
         `/api/employees/${empFuncId}/history`,
@@ -815,6 +904,170 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       assert.ok(listAll.body.length >= 3);
     });
 
+    await t.test('relación laboral: validaciones, persistencia e historial', async () => {
+      const baseBody = {
+        ci: '3344556',
+        firstName: 'Relación',
+        lastName: 'Laboral Prueba',
+        departmentId,
+        position: 'Analista',
+        recognizedSeniorityDate: '2024-01-10',
+      };
+
+      const missingRelation = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: { ...baseBody, institutionalId: `REL0-${suffix}` },
+      });
+      assert.equal(missingRelation.status, 400);
+      assert.equal(missingRelation.body.error.code, 'INVALID_LABOR_RELATION');
+
+      const invalidItem = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELI-${suffix}`,
+          laborRelationType: 'ITEM',
+          itemNumber: 0,
+        },
+      });
+      assert.equal(invalidItem.status, 400);
+      assert.equal(invalidItem.body.error.code, 'INVALID_ITEM_NUMBER');
+
+      const invalidItemDecimal = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELD-${suffix}`,
+          laborRelationType: 'ITEM',
+          itemNumber: 1.5,
+        },
+      });
+      assert.equal(invalidItemDecimal.status, 400);
+      assert.equal(invalidItemDecimal.body.error.code, 'INVALID_ITEM_NUMBER');
+
+      const invalidEvents = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELE-${suffix}`,
+          laborRelationType: 'EVENTUAL',
+          eventualMonths: 12,
+        },
+      });
+      assert.equal(invalidEvents.status, 400);
+      assert.equal(invalidEvents.body.error.code, 'INVALID_EVENTUAL_MONTHS');
+
+      const mixedFields = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELM-${suffix}`,
+          laborRelationType: 'ITEM',
+          itemNumber: 5,
+          eventualMonths: 3,
+        },
+      });
+      assert.equal(mixedFields.status, 400);
+      assert.equal(mixedFields.body.error.code, 'INVALID_LABOR_RELATION_FIELDS');
+
+      const missingContract = await request<ErrorBody>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELC0-${suffix}`,
+          laborRelationType: 'CONTRATO',
+        },
+      });
+      assert.equal(missingContract.status, 400);
+      assert.equal(missingContract.body.error.code, 'INVALID_LABOR_RELATION');
+
+      const itemCreated = await request<EmployeeResult>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELI-${suffix}`,
+          laborRelationType: 'ITEM',
+          itemNumber: 25,
+        },
+      });
+      assert.equal(itemCreated.status, 201, JSON.stringify(itemCreated.body));
+      createdEmployeeIds.push(itemCreated.body.id);
+      assert.equal(itemCreated.body.laborRelationType, 'ITEM');
+      assert.equal(itemCreated.body.itemNumber, 25);
+      assert.equal(itemCreated.body.eventualMonths, null);
+      assert.equal(itemCreated.body.contractRelationType, null);
+
+      const eventualCreated = await request<EmployeeResult>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELE-${suffix}`,
+          laborRelationType: 'EVENTUAL',
+          eventualMonths: 6,
+        },
+      });
+      assert.equal(eventualCreated.status, 201, JSON.stringify(eventualCreated.body));
+      createdEmployeeIds.push(eventualCreated.body.id);
+      assert.equal(eventualCreated.body.laborRelationType, 'EVENTUAL');
+      assert.equal(eventualCreated.body.eventualMonths, 6);
+      assert.equal(eventualCreated.body.itemNumber, null);
+
+      const contractCreated = await request<EmployeeResult>('POST', '/api/employees', {
+        token: rrhhToken,
+        body: {
+          ...baseBody,
+          institutionalId: `RELC-${suffix}`,
+          laborRelationType: 'CONTRATO',
+          contractRelationType: 'ADMINISTRATIVA_CIVIL',
+        },
+      });
+      assert.equal(contractCreated.status, 201, JSON.stringify(contractCreated.body));
+      createdEmployeeIds.push(contractCreated.body.id);
+      assert.equal(contractCreated.body.laborRelationType, 'CONTRATO');
+      assert.equal(contractCreated.body.contractRelationType, 'ADMINISTRATIVA_CIVIL');
+
+      const changed = await request<EmployeeResult>(
+        'PATCH',
+        `/api/employees/${itemCreated.body.id}`,
+        {
+          token: rrhhToken,
+          body: {
+            laborRelationType: 'EVENTUAL',
+            itemNumber: null,
+            eventualMonths: 3,
+          },
+        },
+      );
+      assert.equal(changed.status, 200, JSON.stringify(changed.body));
+      assert.equal(changed.body.laborRelationType, 'EVENTUAL');
+      assert.equal(changed.body.eventualMonths, 3);
+      assert.equal(changed.body.itemNumber, null);
+
+      const invalidUpdate = await request<ErrorBody>(
+        'PATCH',
+        `/api/employees/${itemCreated.body.id}`,
+        {
+          token: rrhhToken,
+          body: { laborRelationType: 'EVENTUAL', eventualMonths: 12 },
+        },
+      );
+      assert.equal(invalidUpdate.status, 400);
+      assert.equal(invalidUpdate.body.error.code, 'INVALID_EVENTUAL_MONTHS');
+
+      const history = await request<HistoryEntry[]>(
+        'GET',
+        `/api/employees/${itemCreated.body.id}/history`,
+        { token: rrhhToken },
+      );
+      assert.equal(history.status, 200);
+      assert.equal(history.body.length, 2);
+      assert.ok(
+        history.body.some(
+          (entry) => entry.laborRelationType === 'EVENTUAL' && entry.eventualMonths === 3,
+        ),
+      );
+    });
+
     await t.test('alta de funcionario crea usuario con rol y contraseña temporal', async () => {
       const accessCases: { role: 'RRHH' | 'APROBADOR' | 'FUNCIONARIO'; withEmail: boolean }[] = [
         { role: 'RRHH', withEmail: false },
@@ -828,9 +1081,12 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
           token: rrhhToken,
           body: {
             institutionalId,
+            ci: `556677${index + 1}`,
             firstName: 'Acceso',
             lastName: 'Prueba Funcionario',
             email,
+            laborRelationType: 'ITEM',
+            itemNumber: Number(index) + 1,
             departmentId,
             position: 'Analista de acceso',
             recognizedSeniorityDate: '2024-01-10',
@@ -855,11 +1111,14 @@ test('Etapa 2: autenticación, permisos, funcionarios y jerarquía (integración
       }
 
       const baseEmployee = {
+        ci: '6677889',
         firstName: 'Sin',
         lastName: 'Acceso Valido',
         departmentId,
         position: 'Prueba',
         recognizedSeniorityDate: '2024-01-10',
+        laborRelationType: 'ITEM',
+        itemNumber: 1,
       };
       const invalidAccessCases = [
         { suffix: 'ADM', extra: { role: 'ADMIN', temporaryPassword: TEMP_PASSWORD } },

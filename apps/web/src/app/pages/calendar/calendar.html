@@ -3,9 +3,9 @@
     <div>
       <h2>Calendario laboral y feriados</h2>
       <p class="muted">
-        Solo de lunes a viernes son días laborables; los feriados nunca descuentan saldo. La
-        política de feriados dentro de vacaciones permanece pendiente (#1) hasta definición de
-        RR. HH.
+        Solo de lunes a viernes son días laborables; los feriados nunca descuentan saldo y no se
+        permite solicitar permiso en feriados ni fines de semana. Los feriados pueden importarse
+        por lista o registrarse manualmente.
       </p>
     </div>
   </div>
@@ -40,7 +40,7 @@
       <div class="field">
         <label for="calendar-policy">Política configurable</label>
         <select id="calendar-policy" name="policy" [ngModel]="policyModel()" (ngModelChange)="policyModel.set($event)">
-          <option value="">Sin definir (pendiente #1)</option>
+          <option value="">Sin definir (bloquea rangos con feriados)</option>
           <option value="EXCLUIR">EXCLUIR — no descuenta el feriado</option>
           <option value="BLOQUEAR">BLOQUEAR — impide rangos con feriado</option>
         </select>

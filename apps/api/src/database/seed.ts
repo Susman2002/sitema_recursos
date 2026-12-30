@@ -3,7 +3,8 @@ import { config } from '../config/env.js';
 import { hashPassword } from '../auth/password.js';
 import { createPool, withTransaction } from './pool.js';
 
-// Semillas solo para desarrollo. Datos completamente ficticios.
+// Semillas solo para desarrollo. Usuarios, funcionarios, unidades y horarios son ficticios;
+// el calendario 2026/2027 usa la lista nacional de feriados oficiales/propuesta.
 if (config.nodeEnv === 'production') {
   console.error('[seed] Bloqueado: las semillas no se ejecutan en producción.');
   process.exit(1);
@@ -74,6 +75,7 @@ const DEMO_DEPARTMENTS: { code: string; name: string; parentCode: string | null 
 
 const DEMO_EMPLOYEES: {
   institutionalId: string;
+  ci: string;
   firstName: string;
   lastName: string;
   email: string | null;
@@ -82,11 +84,16 @@ const DEMO_EMPLOYEES: {
   position: string;
   hireDate: string;
   recognizedSeniorityDate: string;
+  laborRelationType: 'ITEM' | 'EVENTUAL' | 'CONTRATO';
+  itemNumber: number | null;
+  eventualMonths: number | null;
+  contractRelationType: 'ESTATUTARIA' | 'ADMINISTRATIVA_CIVIL' | null;
   userIdEmail: string | null;
   supervisorInstitutionalId: string | null;
 }[] = [
   {
     institutionalId: 'DIR-001',
+    ci: '1234567',
     firstName: 'Ana María',
     lastName: 'Quispe Rojas',
     email: 'ana.quispe@agemed.test',
@@ -95,11 +102,16 @@ const DEMO_EMPLOYEES: {
     position: 'Directora General',
     hireDate: '2015-02-02',
     recognizedSeniorityDate: '2015-02-02',
+    laborRelationType: 'ITEM',
+    itemNumber: 1,
+    eventualMonths: null,
+    contractRelationType: null,
     userIdEmail: 'admin@agemed.test',
     supervisorInstitutionalId: null,
   },
   {
     institutionalId: 'RRHH-001',
+    ci: '2345678',
     firstName: 'Carla Patricia',
     lastName: 'Vargas Soliz',
     email: 'carla.vargas@agemed.test',
@@ -108,11 +120,16 @@ const DEMO_EMPLOYEES: {
     position: 'Analista de Recursos Humanos',
     hireDate: '2019-03-11',
     recognizedSeniorityDate: '2019-03-11',
+    laborRelationType: 'ITEM',
+    itemNumber: 10,
+    eventualMonths: null,
+    contractRelationType: null,
     userIdEmail: 'rrhh@agemed.test',
     supervisorInstitutionalId: 'DIR-001',
   },
   {
     institutionalId: 'SIS-001',
+    ci: '3456789',
     firstName: 'Diego Andrés',
     lastName: 'Martínez Pérez',
     email: 'diego.martinez@agemed.test',
@@ -121,11 +138,16 @@ const DEMO_EMPLOYEES: {
     position: 'Jefe de Unidad de Sistemas',
     hireDate: '2017-06-01',
     recognizedSeniorityDate: '2017-06-01',
+    laborRelationType: 'ITEM',
+    itemNumber: 20,
+    eventualMonths: null,
+    contractRelationType: null,
     userIdEmail: 'aprobador@agemed.test',
     supervisorInstitutionalId: 'DIR-001',
   },
   {
     institutionalId: 'SIS-002',
+    ci: '4567890LP',
     firstName: 'María José',
     lastName: 'Flores Gutiérrez',
     email: 'maria.flores@agemed.test',
@@ -134,11 +156,16 @@ const DEMO_EMPLOYEES: {
     position: 'Analista de Sistemas',
     hireDate: '2023-01-16',
     recognizedSeniorityDate: '2023-01-16',
+    laborRelationType: 'CONTRATO',
+    itemNumber: null,
+    eventualMonths: null,
+    contractRelationType: 'ADMINISTRATIVA_CIVIL',
     userIdEmail: 'funcionario@agemed.test',
     supervisorInstitutionalId: 'SIS-001',
   },
   {
     institutionalId: 'SIS-003',
+    ci: '5678901',
     firstName: 'Juan Carlos',
     lastName: 'Ramos Ortiz',
     email: 'juan.ramos@agemed.test',
@@ -147,6 +174,10 @@ const DEMO_EMPLOYEES: {
     position: 'Desarrollador',
     hireDate: '2024-04-01',
     recognizedSeniorityDate: '2024-04-01',
+    laborRelationType: 'EVENTUAL',
+    itemNumber: null,
+    eventualMonths: 6,
+    contractRelationType: null,
     userIdEmail: 'funcionario2@agemed.test',
     supervisorInstitutionalId: 'SIS-001',
   },
@@ -286,15 +317,135 @@ const DEMO_SCHEDULE_ASSIGNMENTS: { institutionalId: string; scheduleCode: string
   { institutionalId: 'SIS-003', scheduleCode: 'LACT-0930' },
 ];
 
-const DEMO_HOLIDAYS: { year: number; date: string; name: string }[] = [
-  { year: 2026, date: '2026-01-01', name: 'Año Nuevo (demo no oficial)' },
-  { year: 2026, date: '2026-05-01', name: 'Día del Trabajo (demo no oficial)' },
-  { year: 2026, date: '2026-08-06', name: 'Efeméride nacional (demo no oficial)' },
-  { year: 2026, date: '2026-12-25', name: 'Navidad (demo no oficial)' },
-  { year: 2027, date: '2027-01-01', name: 'Año Nuevo (demo no oficial)' },
-  { year: 2027, date: '2027-05-01', name: 'Día del Trabajo (demo no oficial)' },
-  { year: 2027, date: '2027-08-06', name: 'Efeméride nacional (demo no oficial)' },
-  { year: 2027, date: '2027-12-25', name: 'Navidad (demo no oficial)' },
+const CALENDAR_YEARS: { year: number; notes: string }[] = [
+  {
+    year: 2026,
+    notes:
+      'Feriados nacionales oficiales 2026 (DS 2750, DS 5510 y DS 5521); no incluye feriados departamentales ni institucionales.',
+  },
+  {
+    year: 2027,
+    notes:
+      'Feriados nacionales base 2027 (lista propuesta al 28/12/2026, pendiente de publicación del DS anual); no incluye feriados departamentales ni institucionales.',
+  },
+];
+
+const OFFICIAL_HOLIDAYS: { year: number; date: string; name: string; notes: string }[] = [
+  { year: 2026, date: '2026-01-01', name: 'Año Nuevo', notes: 'DS 2750' },
+  {
+    year: 2026,
+    date: '2026-01-02',
+    name: 'Feriado adicional por Año Nuevo',
+    notes: 'DS 5510',
+  },
+  {
+    year: 2026,
+    date: '2026-01-23',
+    name: 'Día de la Creación del Estado Plurinacional de Bolivia',
+    notes: 'DS 5521 (trasladado del 22 de enero)',
+  },
+  { year: 2026, date: '2026-02-16', name: 'Carnaval', notes: 'Calendario nacional 2026' },
+  { year: 2026, date: '2026-02-17', name: 'Carnaval', notes: 'Calendario nacional 2026' },
+  { year: 2026, date: '2026-04-03', name: 'Viernes Santo', notes: 'Calendario nacional 2026' },
+  { year: 2026, date: '2026-05-01', name: 'Día del Trabajo', notes: 'Calendario nacional 2026' },
+  { year: 2026, date: '2026-06-04', name: 'Corpus Christi', notes: 'Calendario nacional 2026' },
+  {
+    year: 2026,
+    date: '2026-06-05',
+    name: 'Feriado adicional por Corpus Christi',
+    notes: 'DS 5521',
+  },
+  {
+    year: 2026,
+    date: '2026-06-22',
+    name: 'Año Nuevo Andino Amazónico y Chaqueño',
+    notes: 'DS 5521 (trasladado del 21 de junio)',
+  },
+  {
+    year: 2026,
+    date: '2026-08-06',
+    name: 'Día de la Independencia de Bolivia',
+    notes: 'Calendario nacional 2026',
+  },
+  {
+    year: 2026,
+    date: '2026-08-07',
+    name: 'Feriado adicional por Independencia',
+    notes: 'DS 5521',
+  },
+  {
+    year: 2026,
+    date: '2026-11-02',
+    name: 'Día de Todos los Difuntos',
+    notes: 'Calendario nacional 2026',
+  },
+  { year: 2026, date: '2026-12-25', name: 'Navidad', notes: 'Calendario nacional 2026' },
+  {
+    year: 2027,
+    date: '2027-01-01',
+    name: 'Año Nuevo',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-01-22',
+    name: 'Día de la Creación del Estado Plurinacional de Bolivia',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-02-08',
+    name: 'Carnaval',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-02-09',
+    name: 'Carnaval',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-03-26',
+    name: 'Viernes Santo',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-05-01',
+    name: 'Día del Trabajo',
+    notes: 'Calendario nacional base 2027 (sábado; pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-05-27',
+    name: 'Corpus Christi',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-06-21',
+    name: 'Año Nuevo Andino Amazónico y Chaqueño',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-08-06',
+    name: 'Día de la Independencia de Bolivia',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-11-02',
+    name: 'Día de Todos los Difuntos',
+    notes: 'Calendario nacional base 2027 (pendiente DS anual)',
+  },
+  {
+    year: 2027,
+    date: '2027-12-25',
+    name: 'Navidad',
+    notes: 'Calendario nacional base 2027 (sábado; pendiente DS anual)',
+  },
 ];
 
 async function run(): Promise<void> {
@@ -349,15 +500,17 @@ async function run(): Promise<void> {
         if (!employeeId) {
           const inserted = await client.query<{ id: string }>(
             `INSERT INTO employees (
-               user_id, institutional_id, first_name, last_name, email, phone,
+               user_id, institutional_id, ci, first_name, last_name, email, phone,
                department_id, position, hire_date, recognized_seniority_date,
-               employment_status, created_by, updated_by
+               employment_status, labor_relation_type, item_number, eventual_months,
+               contract_relation_type, created_by, updated_by
              )
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'ACTIVO', $11, $11)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'ACTIVO', $12, $13, $14, $15, $16, $16)
              RETURNING id`,
             [
               userId,
               employee.institutionalId,
+              employee.ci,
               employee.firstName,
               employee.lastName,
               employee.email,
@@ -366,6 +519,10 @@ async function run(): Promise<void> {
               employee.position,
               employee.hireDate,
               employee.recognizedSeniorityDate,
+              employee.laborRelationType,
+              employee.itemNumber,
+              employee.eventualMonths,
+              employee.contractRelationType,
               userIds.get(adminUser.email) ?? null,
             ],
           );
@@ -376,16 +533,47 @@ async function run(): Promise<void> {
           await client.query(
             `INSERT INTO employment_records (
                employee_id, effective_date, employment_status, department_id,
-               position, recognized_seniority_date, notes, created_by
+               position, recognized_seniority_date, labor_relation_type, item_number,
+               eventual_months, contract_relation_type, notes, created_by
              )
-             VALUES ($1, $2, 'ACTIVO', $3, $4, $5, 'Registro inicial (seed demo)', $6)`,
+             VALUES ($1, $2, 'ACTIVO', $3, $4, $5, $6, $7, $8, $9, 'Registro inicial (seed demo)', $10)`,
             [
               employeeId,
               employee.hireDate,
               departmentId,
               employee.position,
               employee.recognizedSeniorityDate,
+              employee.laborRelationType,
+              employee.itemNumber,
+              employee.eventualMonths,
+              employee.contractRelationType,
               userIds.get(adminUser.email) ?? null,
+            ],
+          );
+        } else {
+          await client.query(
+            `UPDATE employees
+             SET ci = $2,
+                 updated_at = now()
+             WHERE id = $1
+               AND ci IS NULL`,
+            [employeeId, employee.ci],
+          );
+          await client.query(
+            `UPDATE employees
+             SET labor_relation_type = $2,
+                 item_number = $3,
+                 eventual_months = $4,
+                 contract_relation_type = $5,
+                 updated_at = now()
+             WHERE id = $1
+               AND labor_relation_type IS NULL`,
+            [
+              employeeId,
+              employee.laborRelationType,
+              employee.itemNumber,
+              employee.eventualMonths,
+              employee.contractRelationType,
             ],
           );
         }
@@ -415,7 +603,7 @@ async function run(): Promise<void> {
         );
       }
 
-      // --- Etapa 3: horarios, asignaciones y calendario demo (solo desarrollo) ---
+      // --- Etapa 3: horarios, asignaciones y calendario (solo desarrollo) ---
       // El historial CAS se calcula automáticamente; no se insertan registros manuales.
       const actorId = userIds.get(adminUser.email) ?? null;
       const scheduleIds = new Map<string, string>();
@@ -483,10 +671,10 @@ async function run(): Promise<void> {
       }
 
       const calendarYearIds = new Map<number, string>();
-      for (const year of [2026, 2027]) {
+      for (const calendarYear of CALENDAR_YEARS) {
         const existing = await client.query<{ id: string }>(
           'SELECT id FROM work_calendars WHERE year = $1',
-          [year],
+          [calendarYear.year],
         );
         let calendarYearId = existing.rows[0]?.id;
         if (!calendarYearId) {
@@ -494,30 +682,25 @@ async function run(): Promise<void> {
             `INSERT INTO work_calendars (year, name, notes, active, created_by, updated_by)
              VALUES ($1, $2, $3, TRUE, $4, $4)
              RETURNING id`,
-            [
-              year,
-              `Gestión ${year} (demo)`,
-              'Calendario ficticio de desarrollo; lista oficial de feriados pendiente de RR. HH.',
-              actorId,
-            ],
+            [calendarYear.year, `Gestión ${calendarYear.year}`, calendarYear.notes, actorId],
           );
           calendarYearId = inserted.rows[0]?.id;
           if (!calendarYearId) {
-            throw new Error('No se pudo crear el año laboral demo');
+            throw new Error('No se pudo crear el año laboral');
           }
         }
-        calendarYearIds.set(year, calendarYearId);
+        calendarYearIds.set(calendarYear.year, calendarYearId);
       }
-      for (const holiday of DEMO_HOLIDAYS) {
+      for (const holiday of OFFICIAL_HOLIDAYS) {
         const calendarYearId = calendarYearIds.get(holiday.year);
         if (!calendarYearId) continue;
         await client.query(
           `INSERT INTO holidays (
              calendar_year_id, holiday_date, name, is_official, notes, created_by, updated_by
            )
-           VALUES ($1, $2, $3, FALSE, 'Feriado demo no oficial; pendiente lista oficial de RR. HH.', $4, $4)
+           VALUES ($1, $2, $3, TRUE, $4, $5, $5)
            ON CONFLICT (holiday_date) DO NOTHING`,
-          [calendarYearId, holiday.date, holiday.name, actorId],
+          [calendarYearId, holiday.date, holiday.name, holiday.notes, actorId],
         );
       }
     });

@@ -47,6 +47,13 @@
           <a class="action-link" [routerLink]="['/solicitudes', current.id, 'editar']">
             Editar borrador
           </a>
+          <p-button
+            label="Vista previa como aprobador"
+            icon="pi pi-eye"
+            size="small"
+            severity="secondary"
+            (onClick)="previewVisible.set(true)"
+          />
         }
         @if (canApprove()) {
           <p-button label="Aprobar" icon="pi pi-check" size="small" (onClick)="openAction('approve')" />
@@ -84,16 +91,36 @@
       </div>
     }
 
+    <h3 class="section-title">Cabecera del funcionario</h3>
     <div class="summary-grid">
       <div class="summary-card">
-        <span class="summary-card__label">Funcionario</span>
-        <strong>{{ current.institutionalId }}</strong>
-        <span class="muted">{{ current.employeeName }}</span>
+        <span class="summary-card__label">Nombre del funcionario</span>
+        <strong>{{ current.employeeName }}</strong>
       </div>
       <div class="summary-card">
-        <span class="summary-card__label">Gestión</span>
-        <strong>{{ current.year }}</strong>
-        <span class="muted">Creada {{ current.createdAt.slice(0, 10) }}</span>
+        <span class="summary-card__label">CI</span>
+        <strong>{{ current.ci ?? '—' }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Unidad / Departamento</span>
+        <strong>{{ current.departmentName }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Cargo</span>
+        <strong>{{ current.position }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Vínculo / Relación laboral</span>
+        <strong>{{ laborRelationSummary(current) }}</strong>
+      </div>
+    </div>
+
+    <h3 class="section-title">Datos de la boleta</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Tipo de boleta</span>
+        <strong>{{ typeLabels[current.vacationType] }}</strong>
+        <span class="muted">Gestión {{ current.year }} · Creada {{ current.createdAt.slice(0, 10) }}</span>
       </div>
       <div class="summary-card">
         <span class="summary-card__label">Fechas</span>
@@ -103,10 +130,15 @@
         }
       </div>
       <div class="summary-card">
-        <span class="summary-card__label">Cantidad</span>
-        <strong>{{ requestQuantityLabel(current) }}</strong>
-        @if (current.portion) {
-          <span class="muted">{{ portionLabels[current.portion] }}</span>
+        <span class="summary-card__label">Horas / Cantidad</span>
+        @if (current.minutes !== null) {
+          <strong>{{ formatMinutes(current.minutes) }}</strong>
+          <span class="muted">{{ current.minutes }} minutos</span>
+        } @else {
+          <strong>{{ requestQuantityLabel(current) }}</strong>
+          @if (current.portion) {
+            <span class="muted">{{ portionLabels[current.portion] }}</span>
+          }
         }
       </div>
       @if (current.modality) {
@@ -386,6 +418,106 @@
 }
 
 <p-dialog
+  header="Vista previa como aprobador"
+  [visible]="previewVisible()"
+  (visibleChange)="previewVisible.set($event)"
+  [modal]="true"
+  [style]="{ width: '760px' }"
+>
+  @if (request(); as current) {
+    <p class="muted">
+      Esta es la vista que verá el inmediato superior cuando la boleta pase a estado ELABORADO.
+    </p>
+    <div class="preview-box">
+      <h3>Boleta de {{ typeLabels[current.vacationType] }}</h3>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-card__label">Nombre del funcionario</span>
+          <strong>{{ current.employeeName }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">CI</span>
+          <strong>{{ current.ci ?? '—' }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Unidad / Departamento</span>
+          <strong>{{ current.departmentName }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Cargo</span>
+          <strong>{{ current.position }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Vínculo / Relación laboral</span>
+          <strong>{{ laborRelationSummary(current) }}</strong>
+        </div>
+      </div>
+
+      <h4 class="section-title">Datos de la boleta</h4>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-card__label">Fechas</span>
+          <strong>{{ requestDatesLabel(current) }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Horas / Cantidad</span>
+          @if (current.minutes !== null) {
+            <strong>{{ formatMinutes(current.minutes) }}</strong>
+            <span class="muted">{{ current.minutes }} minutos</span>
+          } @else {
+            <strong>{{ requestQuantityLabel(current) }}</strong>
+          }
+        </div>
+        @if (current.portion) {
+          <div class="summary-card">
+            <span class="summary-card__label">Porción</span>
+            <strong>{{ portionLabels[current.portion] }}</strong>
+          </div>
+        }
+        @if (current.modality) {
+          <div class="summary-card">
+            <span class="summary-card__label">Modalidad</span>
+            <strong>{{ current.modality }}</strong>
+            @if (current.dayMoment) {
+              <span class="muted">{{ momentLabels[current.dayMoment] }}</span>
+            }
+          </div>
+        }
+        @if (current.firstMarkTime) {
+          <div class="summary-card">
+            <span class="summary-card__label">Marcados informativos</span>
+            <strong>{{ current.firstMarkTime }}</strong>
+            @if (current.secondMarkTime) {
+              <span class="muted">Retorno/entrada: {{ current.secondMarkTime }}</span>
+            }
+          </div>
+        }
+      </div>
+
+      <h4 class="section-title">Justificación</h4>
+      <p>{{ current.justification ?? 'Sin justificación registrada.' }}</p>
+
+      <h4 class="section-title">Documentos adjuntos</h4>
+      @if (current.attachments.length === 0) {
+        <p class="muted">Sin documentos adjuntos.</p>
+      } @else {
+        <ul class="file-list">
+          @for (attachment of current.attachments; track attachment.id) {
+            <li>
+              <strong>{{ attachment.fileName }}</strong>
+              <span class="muted">{{ formatFileSize(attachment.sizeBytes) }}</span>
+            </li>
+          }
+        </ul>
+      }
+    </div>
+  }
+  <div class="actions">
+    <p-button label="Cerrar" severity="secondary" [text]="true" (click)="previewVisible.set(false)" />
+  </div>
+</p-dialog>
+
+<p-dialog
   [header]="actionTitle()"
   [visible]="actionVisible()"
   (visibleChange)="actionVisible.set($event)"
@@ -395,7 +527,7 @@
   @if (request(); as current) {
     <p>
       Boleta de <strong>{{ typeLabels[current.vacationType] }}</strong> —
-      {{ current.institutionalId }} — {{ requestDatesLabel(current) }}.
+      {{ current.ci ?? '—' }} — {{ requestDatesLabel(current) }}.
     </p>
   }
   @if (action() === 'approve') {

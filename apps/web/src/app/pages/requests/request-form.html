@@ -37,13 +37,25 @@
       </div>
     }
 
+    @if (isEventual()) {
+      <div class="notice" role="status">
+        <strong>Relación laboral Eventual:</strong> no es posible solicitar dos horas administrativas.
+        Los demás tipos de boleta se mantienen disponibles.
+      </div>
+    }
+
     <form class="form-grid" [formGroup]="form" (ngSubmit)="runPreview()">
       <div class="form-row">
         <div class="field">
           <label for="request-type">Tipo de boleta</label>
           <select id="request-type" formControlName="vacationType" [disabled]="editing()">
             @for (type of typeOptions; track type) {
-              <option [ngValue]="type">{{ typeLabels[type] }}</option>
+              <option
+                [ngValue]="type"
+                [disabled]="isEventual() && type === 'DOS_HORAS_ADMINISTRATIVAS'"
+              >
+                {{ typeLabels[type] }}
+              </option>
             }
           </select>
         </div>
@@ -86,6 +98,13 @@
         <div class="notice" role="alert">
           <strong>Sin saldo o cupo suficiente:</strong> {{ warning }} El envío está bloqueado; el
           servidor también valida la disponibilidad al guardar y enviar.
+        </div>
+      }
+
+      @if (twoHoursBlocked()) {
+        <div class="notice" role="alert">
+          <strong>No permitido para relación laboral Eventual:</strong> no puede guardar ni enviar
+          una boleta de dos horas administrativas.
         </div>
       }
 
@@ -236,7 +255,7 @@
           label="Enviar boleta"
           icon="pi pi-send"
           [loading]="previewing() || submitting()"
-          [disabled]="balanceWarning() !== null"
+          [disabled]="balanceWarning() !== null || twoHoursBlocked()"
           (onClick)="openSend()"
         />
         <a class="action-link" [routerLink]="goBack()">Cancelar</a>
@@ -253,6 +272,16 @@
           />
         </div>
         <ul class="muted">
+          <li><strong>Funcionario:</strong> {{ currentPreview.employeeName }}.</li>
+          <li><strong>CI:</strong> {{ currentPreview.ci ?? '—' }}.</li>
+          <li><strong>Unidad / Departamento:</strong> {{ currentPreview.departmentName }}.</li>
+          <li><strong>Cargo:</strong> {{ currentPreview.position }}.</li>
+          <li>
+            <strong>Vínculo / Relación laboral:</strong>
+            {{ laborRelationSummary(currentPreview) }}.
+          </li>
+        </ul>
+        <ul class="muted">
           <li>Tipo: {{ typeLabels[currentPreview.vacationType] }}.</li>
           <li>
             Fechas:
@@ -268,7 +297,10 @@
             <li>Días calculados: <strong>{{ currentPreview.computedDays }}</strong>.</li>
           }
           @if (currentPreview.minutes !== null) {
-            <li>Minutos solicitados: <strong>{{ currentPreview.minutes }}</strong>.</li>
+            <li>
+              Horas solicitadas: <strong>{{ formatMinutes(currentPreview.minutes) }}</strong>
+              ({{ currentPreview.minutes }} minutos).
+            </li>
           }
           @if (currentPreview.dayMoment) {
             <li>Momento: {{ momentLabels[currentPreview.dayMoment] }}.</li>
@@ -286,13 +318,16 @@
             <li>Modalidad: <strong>{{ currentPreview.modality }}</strong>.</li>
           }
           <li>
+            Justificación: {{ currentPreview.justification ?? 'Sin justificación registrada.' }}
+          </li>
+          <li>
             Justificación obligatoria:
             {{ currentPreview.justificationRequired ? 'sí' : 'no' }}. Documento de respaldo
             obligatorio: {{ currentPreview.attachmentRequired ? 'sí' : 'no' }}.
           </li>
           <li>
             Política de feriado dentro de vacaciones:
-            {{ currentPreview.holidayPolicy ?? 'sin definir (pendiente #1)' }}; aplicación:
+            {{ currentPreview.holidayPolicy ?? 'sin definir (bloquea rangos con feriados)' }}; aplicación:
             {{ currentPreview.holidayPolicyApplied ?? 'no aplica' }}.
           </li>
         </ul>

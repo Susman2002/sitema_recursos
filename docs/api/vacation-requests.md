@@ -114,8 +114,11 @@ digitalizados. El correlativo anual y el QR oficial corresponden a la Etapa 7.
   (`HALF_DAY_REQUIRES_SINGLE_DATE`) y calcula 0.5 días.
 - Días: se calculan con el calendario `VACACION` (`effectiveDays`). Un rango sin días laborables
   efectivos se rechaza (`422 NO_BUSINESS_DAYS`).
-- **Feriados:** con `holiday_in_vacation_range_policy = NULL`, un rango con feriado hábil se
-  bloquea (`422 HOLIDAY_POLICY_UNDEFINED`); no se asume `EXCLUIR` ni `BLOQUEAR` (pendiente #1).
+- **Feriados:** la política vigente es `EXCLUIR` (confirmada 28/12/2026): un feriado hábil dentro del
+  rango no descuenta saldo y los días se calculan sobre los días hábiles efectivos. Si el parámetro
+  se configura en `BLOQUEAR`, el rango con feriado hábil se rechaza (`422 HOLIDAY_IN_RANGE_BLOCKED`);
+  si queda `NULL`, se bloquea defensivamente (`422 HOLIDAY_POLICY_UNDEFINED`). El permiso en feriado
+  se rechaza con `HOLIDAY_NOT_ALLOWED`.
 - **Medio día:** valida el horario vigente del funcionario; `ESTUDIANTIL_DOCENCIA` se bloquea
   (`422 HALF_DAY_PENDING_RRHH`, pendiente #6); sin horario vigente, `422 SCHEDULE_NOT_ASSIGNED`.
 - **Vacación a cuenta:** anticipación mínima de 24 h (`422 INSUFFICIENT_ANTICIPATION`), máximo 5
@@ -174,6 +177,12 @@ Las rutas estáticas (`/rules`, `/active-blocks`, `/usage`, `/preview`) se decla
   `403 FORBIDDEN` si está fuera del alcance.
 - La respuesta incluye `attachments[]` (metadatos, sin contenido), `reservation` y
   `reprogrammingObligation` cuando existen.
+- **Cabecera del funcionario:** tanto `VacationRequest` como `VacationRequestPreview` incluyen
+  `employeeId`, `institutionalId` (identificador institucional/de acceso, **no** es el CI), `ci`
+  (CI real del funcionario; `null` en registros legados sin CI cargado), `employeeName`,
+  `departmentName`, `position` y la relación laboral (`laborRelationType`, `itemNumber`,
+  `eventualMonths`, `contractRelationType`). La UI de la boleta muestra `ci` como CI y nunca usa
+  `institutionalId` con esa etiqueta.
 
 ### 3.2 Reglas (`GET /rules`)
 
@@ -208,9 +217,10 @@ Devuelve `VacationRequestRules`:
 
 - Solo para el funcionario propio.
 - Acepta los mismos campos que la creación (sin `employeeId` ajeno) y devuelve
-  `VacationRequestPreview`: fechas normalizadas, `computedDays`, minutos/momento/modalidad,
-  `justificationRequired`, `attachmentRequired` (permiso), tolerancia, política y feriados del
-  rango, `blockingActiveRequest`, `warnings[]`, `valid` y `errors[]`.
+  `VacationRequestPreview`: cabecera del funcionario (incluido `ci`), fechas normalizadas,
+  `computedDays`, minutos/momento/modalidad, `justificationRequired`, `attachmentRequired`
+  (permiso), tolerancia, política y feriados del rango, `blockingActiveRequest`, `warnings[]`,
+  `valid` y `errors[]`.
 - Es una vista previa: **no** crea ni modifica la solicitud. Devuelve `200` con `valid: false` y
   los códigos de error cuando corresponde.
 
@@ -383,8 +393,9 @@ archivos):** `vacation_request.create`, `vacation_request.update`, `vacation_req
 
 ## 7. Reglas pendientes de RR. HH. y alcance
 
-- **#1 Feriados en rango de vacaciones:** parámetro `NULL`; se bloquean rangos con feriados
-  hábiles. No se asumió `EXCLUIR` ni `BLOQUEAR`.
+- **#1 Feriados en rango de vacaciones:** **confirmado (28/12/2026)** como `EXCLUIR` (el feriado no
+  descuenta saldo); permiso en feriado bloqueado. `BLOQUEAR` y `NULL` siguen soportados como
+  configuración/defensa.
 - **#2 Devengamiento:** motor desactivado; no hay generador automático de `DEVENGAMIENTO`.
 - **#3 Saldo totalmente reservado:** la vacación a cuenta se rechaza por saldo insuficiente; no se
   implementó una liberación supuesta.

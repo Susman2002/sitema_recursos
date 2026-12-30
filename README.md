@@ -14,8 +14,8 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
   contraseña que invalida sesiones.
 - Control de acceso backend por rol y por recurso (`ADMIN`, `RRHH`, `APROBADOR`, `FUNCIONARIO`),
   con `ADMIN` ≠ `RRHH`.
-- Gestión de usuarios/roles, unidades organizacionales, funcionarios (con historial laboral) y
-  jerarquía de superior inmediato con vigencia e historial.
+- Gestión de usuarios/roles, unidades organizacionales, funcionarios (con CI validado, relación
+  laboral e historial laboral) y jerarquía de superior inmediato con vigencia e historial.
 - Auditoría de acciones sensibles en `audit_logs` (`GET /api/audit-logs` solo con `audit.read`).
 - Web Angular 21 + PrimeNG 21: login, layout autenticado, navegación por permisos y pantallas de
   usuarios, unidades, funcionarios y jerarquías.
@@ -29,9 +29,11 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
     deshabilitado); escalas de derechos y tasas diarias versionadas con vigencia (`PENDING_RRHH`).
     Motor de devengamiento automático desactivado y **sin simulador de cálculo** (pendiente #2).
     Pantalla `/parametros`.
-  - Calendario laboral y feriados editables/importables; consulta por día y validación de rangos;
-    parámetro de feriado en rangos de vacaciones (`EXCLUIR`/`BLOQUEAR`) sin valor por defecto.
-    Pantalla `/calendario`.
+  - Calendario laboral y feriados oficiales editables/importables por `ADMIN`/`RRHH`; alta manual
+    de feriados adicionales; consulta por día y validación de rangos; política de feriado dentro de
+    vacaciones `EXCLUIR` vigente (confirmada 28/12/2026), configurable entre `EXCLUIR`/`BLOQUEAR`
+    y con bloqueo defensivo si se deja `NULL`. Migración `0010` con la lista nacional 2026 (14
+    fechas) y 2027 (11 fechas) y gestiones `Gestión 2026`/`Gestión 2027`. Pantalla `/calendario`.
   - Saldos iniciales con previsualización, commit atómico, libro de movimientos y conciliación;
     carga masiva por plantilla Excel `.xlsx` o CSV descargable, con validación opcional de unidad
     institucional contra el funcionario (formato técnico provisional `TECHNICAL_PROVISIONAL_V1`,
@@ -53,8 +55,9 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
     cierre anual con arrastre entre gestiones y bloqueo de gestión cerrada.
   - Nuevos permisos: `vacation-balances.read/adjust/carryover`, `vacation-requests.write/approve/consolidate`.
   - Reglas pendientes de RR. HH. conservadas desactivadas/configurables: motor de devengamiento
-    `false` (pendiente #2), política de feriados en rangos `NULL` (pendiente #1), rechazo por
-    saldo totalmente reservado (pendiente #3) y formato histórico provisional (pendiente #10).
+    `false` (pendiente #2), rechazo por saldo totalmente reservado (pendiente #3) y formato
+    histórico provisional (pendiente #10). La política de feriados en rangos fue fijada en
+    `EXCLUIR` el 28/12/2026 (pendiente #1 confirmado; ver nota de calendario).
     Sin pantallas web nuevas en esta etapa (los formularios/bandejas corresponden a Etapa 5).
 - **Etapa 5 – emisión de boletas y reglas por tipo:**
   - Cuatro tipos de boleta: permiso con goce de haberes (fecha hábil, medio día/día completo,
@@ -73,14 +76,18 @@ Monorepo del sistema de RR. HH. para administrar boletas de permiso y vacaciones
     (`GET /active-blocks` y `409 ACTIVE_REQUEST_OF_TYPE_EXISTS`).
   - Adjuntos digitalizados PDF/PNG/JPEG (máximo 2 MB) con validación de MIME, extensión, firma
     binaria, tamaño y `sha256`; almacenamiento privado y descarga autorizada.
-  - Reglas pendientes conservadas: política de feriados en rangos `NULL` (bloquea rangos con
-    feriados hábiles), medio día de docencia bloqueado, tolerancia administrativa configurable
-    sin aplicación automática a marcados reales, devengamiento desactivado y rechazo automático
-    sin plazo. El correlativo y el QR oficial corresponden a la Etapa 7.
+  - Reglas pendientes conservadas: feriado dentro de vacaciones excluido del saldo (`EXCLUIR`,
+    confirmado el 28/12/2026; el permiso en feriado sigue bloqueado), medio día de docencia
+    bloqueado, tolerancia administrativa configurable sin aplicación automática a marcados reales,
+    devengamiento desactivado y rechazo automático sin plazo. El correlativo y el QR oficial
+    corresponden a la Etapa 7.
 - Migraciones `0001_base.sql`, `0002_etapa2_identidad_organizacion.sql`,
-  `0003_etapa3_parametrizacion.sql`, `0004_etapa4_motor_saldos.sql` y
-  `0005_etapa5_boletas.sql`; semillas demo de desarrollo idempotentes (bloqueadas en producción;
-  no precargan saldos iniciales ni solicitudes).
+  `0003_etapa3_parametrizacion.sql`, `0004_etapa4_motor_saldos.sql`,
+  `0005_etapa5_boletas.sql`, `0006_etapa6_flujo_aprobacion_reprogramaciones.sql`,
+  `0007_etapa7_correlativo_qr.sql`, `0008_etapa8_conciliacion.sql`,
+  `0009_usuario_nickname.sql`, `0010_feriados_oficiales_2026_2027.sql`,
+  `0011_relacion_laboral_funcionarios.sql` y `0012_ci_funcionario.sql`; semillas demo de
+  desarrollo idempotentes (bloqueadas en producción; no precargan saldos iniciales ni solicitudes).
 
 Ver detalle en [`Etapa5.md`](./Etapa5.md), [`Etapa4.md`](./Etapa4.md), [`Etapa3.md`](./Etapa3.md), [`Etapa2.md`](./Etapa2.md) y [`Etapa1.md`](./Etapa1.md).
 
@@ -105,7 +112,7 @@ Ver detalle en [`Etapa5.md`](./Etapa5.md), [`Etapa4.md`](./Etapa4.md), [`Etapa3.
 ├── scripts/dev.mjs
 ├── apps/
 │   ├── api/                  # Express 5 + TypeScript (puerto 3000)
-│   │   ├── migrations/       # Migraciones SQL versionadas (0001 a 0005)
+│   │   ├── migrations/       # Migraciones SQL versionadas (0001 a 0012)
 │   │   ├── src/
 │   │   └── tests/
 │   └── web/                  # Angular 21 + PrimeNG (puerto 4200)
@@ -180,6 +187,7 @@ en transacción y se registra en `schema_migrations`.
 - [`docs/arquitectura/modelo-datos-etapa3.md`](./docs/arquitectura/modelo-datos-etapa3.md)
 - [`docs/arquitectura/modelo-datos-etapa4.md`](./docs/arquitectura/modelo-datos-etapa4.md)
 - [`docs/arquitectura/modelo-datos-etapa5.md`](./docs/arquitectura/modelo-datos-etapa5.md)
+- [`docs/arquitectura/diagrama-base-datos.html`](./docs/arquitectura/diagrama-base-datos.html) (diagrama ER vigente, visor autocontenido) · [`diagrama-base-datos.md`](./docs/arquitectura/diagrama-base-datos.md) (fuente Mermaid)
 - [`docs/requisitos/matriz-requisitos.md`](./docs/requisitos/matriz-requisitos.md)
 - [`docs/requisitos/pendientes-rrhh.md`](./docs/requisitos/pendientes-rrhh.md)
 - [`docs/decisiones/ADR-001-monorepo-npm-local-nativo.md`](./docs/decisiones/ADR-001-monorepo-npm-local-nativo.md)

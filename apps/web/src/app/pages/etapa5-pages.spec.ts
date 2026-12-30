@@ -12,6 +12,7 @@ import {
 } from '@angular/router';
 import type {
   AuthUser,
+  Employee,
   PermissionCode,
   VacationBalanceSummary,
   VacationRequest,
@@ -86,6 +87,33 @@ function text(fixture: ComponentFixture<unknown>): string {
   return (fixture.nativeElement as HTMLElement).textContent ?? '';
 }
 
+function employeeFixture(overrides: Partial<Employee> = {}): Employee {
+  return {
+    id: OWN_EMPLOYEE_ID,
+    userId: 'user-1',
+    institutionalId: 'SIS-002',
+    ci: '4567890LP',
+    firstName: 'Funcionaria',
+    lastName: 'de Pruebas',
+    email: 'funcionaria@agemed.test',
+    phone: null,
+    departmentId: 'dept-0001',
+    departmentName: 'Unidad de Pruebas',
+    position: 'Analista',
+    hireDate: '2020-01-02',
+    recognizedSeniorityDate: '2020-01-02',
+    employmentStatus: 'ACTIVO',
+    laborRelationType: 'ITEM',
+    itemNumber: 10,
+    eventualMonths: null,
+    contractRelationType: null,
+    currentSupervisor: null,
+    createdAt: `${YEAR}-01-01T00:00:00.000Z`,
+    updatedAt: `${YEAR}-01-01T00:00:00.000Z`,
+    ...overrides,
+  };
+}
+
 function rulesFixture(overrides: Partial<VacationRequestRules> = {}): VacationRequestRules {
   return {
     permitAnnualLimitDays: '2',
@@ -99,9 +127,7 @@ function rulesFixture(overrides: Partial<VacationRequestRules> = {}): VacationRe
     attachmentMimeTypes: ['application/pdf', 'image/png', 'image/jpeg'],
     halfDayPendingScheduleTypes: ['ESTUDIANTIL_DOCENCIA'],
     holidayInVacationRangePolicy: null,
-    notes: [
-      'Política de feriados en rangos de vacaciones pendiente #1: mientras no se defina, se bloquean.',
-    ],
+    notes: ['Política de feriado dentro de vacaciones: EXCLUIR (el feriado no descuenta saldo).'],
     ...overrides,
   };
 }
@@ -174,7 +200,14 @@ function requestFixture(overrides: Partial<VacationRequest> = {}): VacationReque
     id: REQUEST_ID,
     employeeId: OWN_EMPLOYEE_ID,
     institutionalId: 'SIS-002',
+    ci: '4567890LP',
     employeeName: 'Funcionaria de Pruebas',
+    departmentName: 'Unidad de Pruebas',
+    position: 'Analista',
+    laborRelationType: 'ITEM',
+    itemNumber: 10,
+    eventualMonths: null,
+    contractRelationType: null,
     vacationType: 'PERMISO_CON_GOCE',
     year: YEAR,
     days: '1',
@@ -248,6 +281,16 @@ function blockFixture(): VacationRequestActiveBlock {
 
 function previewFixture(overrides: Partial<VacationRequestPreview> = {}): VacationRequestPreview {
   return {
+    employeeId: OWN_EMPLOYEE_ID,
+    institutionalId: 'SIS-002',
+    ci: '4567890LP',
+    employeeName: 'Funcionaria de Pruebas',
+    departmentName: 'Unidad de Pruebas',
+    position: 'Analista',
+    laborRelationType: 'ITEM',
+    itemNumber: 10,
+    eventualMonths: null,
+    contractRelationType: null,
     vacationType: 'PERMISO_CON_GOCE',
     year: YEAR,
     startDate: `${YEAR}-01-12`,
@@ -259,6 +302,7 @@ function previewFixture(overrides: Partial<VacationRequestPreview> = {}): Vacati
     firstMarkTime: null,
     secondMarkTime: null,
     modality: null,
+    justification: 'Trámite personal',
     justificationRequired: false,
     attachmentRequired: true,
     markToleranceMinutes: 5,
@@ -398,6 +442,7 @@ describe('Páginas de Etapa 5', () => {
     const router = TestBed.inject(Router);
     const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
     try {
+      httpMock.expectOne('/api/employees/me').flush(employeeFixture());
       httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
       httpMock
         .expectOne(
@@ -461,6 +506,8 @@ describe('Páginas de Etapa 5', () => {
       const preview = httpMock.expectOne('/api/vacation-requests/preview');
       expect(preview.request.method).toBe('POST');
       preview.flush(previewFixture());
+      fixture.detectChanges();
+      expect(text(fixture)).toContain('4567890LP');
       expect(component.confirmVisible()).toBe(true);
 
       component.confirmSubmit();
@@ -492,6 +539,7 @@ describe('Páginas de Etapa 5', () => {
       routeStub({ type: 'VACACION_PROGRAMADA' }),
     );
     try {
+      httpMock.expectOne('/api/employees/me').flush(employeeFixture());
       httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
       httpMock
         .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
@@ -550,6 +598,125 @@ describe('Páginas de Etapa 5', () => {
     }
   });
 
+  it('Formulario bloquea dos horas administrativas para relación laboral Eventual', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestFormPage,
+      user,
+      routeStub({ type: 'DOS_HORAS_ADMINISTRATIVAS' }),
+    );
+    try {
+      httpMock.expectOne('/api/employees/me').flush(
+        employeeFixture({
+          laborRelationType: 'EVENTUAL',
+          itemNumber: null,
+          eventualMonths: 6,
+        }),
+      );
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
+        .flush([]);
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush(balanceFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .flush(usageFixture());
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const component = fixture.componentInstance as unknown as {
+        form: {
+          controls: Record<string, { setValue(value: unknown): void }>;
+        };
+        formError: () => string | null;
+        openSend(): void;
+      };
+      const typeOptions = Array.from<HTMLOptionElement>(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('#request-type option'),
+      );
+      const twoHoursOption = typeOptions.find((option) =>
+        (option.textContent ?? '').includes('Dos horas administrativas'),
+      );
+      expect(twoHoursOption?.disabled).toBe(true);
+      const content = text(fixture);
+      expect(content).toContain('Relación laboral Eventual');
+      expect(content).toContain('no es posible solicitar dos horas administrativas');
+
+      component.openSend();
+      expect(component.formError()).toContain('relación laboral Eventual');
+      httpMock.expectNone('/api/vacation-requests/preview');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Detalle de borrador muestra cabecera completa y vista previa como aprobador', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestDetailPage,
+      user,
+      routeStub({ id: REQUEST_ID }),
+    );
+    try {
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}`)
+        .flush(requestFixture({ attachments: [attachmentFixture()] }));
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
+        .flush([]);
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const content = text(fixture);
+      expect(content).toContain('Cabecera del funcionario');
+      expect(content).toContain('Funcionaria de Pruebas');
+      expect(content).toContain('4567890LP');
+      expect(content).not.toContain('SIS-002');
+      expect(content).toContain('Unidad de Pruebas');
+      expect(content).toContain('Analista');
+      expect(content).toContain('Item N° 10');
+      expect(content).toContain(`${YEAR}-01-12`);
+      expect(content).toContain('Trámite personal');
+      expect(content).toContain('Vista previa como aprobador');
+
+      const previewButton = Array.from<HTMLButtonElement>(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
+      ).find((button) => (button.textContent ?? '').includes('Vista previa como aprobador'));
+      expect(previewButton).toBeTruthy();
+      previewButton!.click();
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const bodyText = document.body.textContent ?? '';
+      expect(bodyText).toContain('Esta es la vista que verá el inmediato superior');
+      expect(bodyText).toContain('4567890LP');
+      expect(bodyText).not.toContain('SIS-002');
+      expect(bodyText).toContain('Unidad de Pruebas');
+      expect(bodyText).toContain('Item N° 10');
+      expect(bodyText).toContain('Trámite personal');
+      expect(bodyText).toContain('respaldo.pdf');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
   it('Detalle permite aprobar o rechazar solo al superior asignado', async () => {
     const user = authUser('emp-supervisor-9', [
       'vacation-balances.read',
@@ -583,6 +750,9 @@ describe('Páginas de Etapa 5', () => {
       let content = text(fixture);
       expect(content).toContain('Permiso con goce de haberes');
       expect(content).toContain('Funcionaria de Pruebas');
+      expect(content).toContain('Unidad de Pruebas');
+      expect(content).toContain('Analista');
+      expect(content).toContain('Item N° 10');
       expect(content).toContain('Aprobar');
       expect(content).toContain('Rechazar');
 

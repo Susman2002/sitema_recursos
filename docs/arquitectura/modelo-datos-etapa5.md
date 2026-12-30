@@ -91,6 +91,15 @@ La API valida además extensión, MIME declarado, firma binaria (magic bytes), t
 `accrual_engine_enabled` sigue `false` y `holiday_in_vacation_range_policy` sigue `NULL`. La
 migración **no** activa el devengamiento ni define la política de feriados.
 
+## 4.1 Cabecera del funcionario en boletas y vista previa
+
+La respuesta de boletas (`VacationRequest`) y de previsualización (`VacationRequestPreview`)
+incluye la cabecera del funcionario con `institutionalId` (identificador institucional/de acceso),
+`ci` (CI real; agregado por `0012_ci_funcionario.sql` a `employees`, `null` en registros legados
+sin CI cargado), `employeeName`, `departmentName`, `position` y la relación laboral. La UI muestra
+`ci` en la cabecera, el resumen previo y la vista previa como aprobador; nunca presenta
+`institutionalId` como CI.
+
 ## 5. Relaciones principales
 
 ```text
@@ -103,9 +112,10 @@ vacation_requests 1──0..1 vacation_reprogramming_obligations (Etapa 4)
 
 ## 6. Reglas pendientes que condicionan el esquema
 
-- **#1 Feriado dentro de vacaciones:** el rango se guarda, pero con
-  `holiday_in_vacation_range_policy = NULL` el backend bloquea el envío de rangos con feriados
-  hábiles (`HOLIDAY_POLICY_UNDEFINED`). No se asumió `EXCLUIR` ni `BLOQUEAR`.
+- **#1 Feriado dentro de vacaciones:** **confirmado (28/12/2026)** como `EXCLUIR` mediante la
+  migración `0010`: el feriado intermedio no descuenta saldo. Con `BLOQUEAR` se rechaza el rango
+  (`HOLIDAY_IN_RANGE_BLOCKED`); con `NULL` se mantiene el bloqueo defensivo
+  (`HOLIDAY_POLICY_UNDEFINED`).
 - **#6 Medio día en docencia:** el esquema admite `MEDIO_DIA`, pero el servicio bloquea ese caso
   para horarios `ESTUDIANTIL_DOCENCIA` (`HALF_DAY_PENDING_RRHH`).
 - **#7 Tolerancia:** se guarda como parámetro y en `rule_snapshot`; no se calcula asistencia ni se

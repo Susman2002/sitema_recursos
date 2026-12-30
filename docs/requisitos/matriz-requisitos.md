@@ -21,13 +21,13 @@
 | RN-006 | Estudiantil/docencia: franjas, reposición y tolerancia configurables; **medio día no implementado** | AGENTS §7 | PENDIENTE_RRHH | Horarios | Tolerancia en minutos configurable en todos los tipos (0–120, por defecto 5); medio día bloqueado hasta definición |
 | RF-006 | Calendario laboral institucional y feriados oficiales editables, con historial | AGENTS §11; Plan 3.4 | CONFIRMADA | Calendario | CRUD y consulta por fecha |
 | RN-007 | Solo cuentan días L–V; no se piden permisos/vacaciones en feriado; feriado nunca descuenta | AGENTS §11 | CONFIRMADA | Calendario/Boletas | Bloqueo en feriado y fin de semana |
-| RN-008 | Feriado dentro de rango de vacaciones: `EXCLUIR` o `BLOQUEAR` | AGENTS §11 | PENDIENTE_RRHH (parámetro sin valor por defecto) | Calendario/Boletas | Mientras no se defina: bloquear envío del rango; probar ambas opciones |
+| RN-008 | Feriado dentro de rango de vacaciones: `EXCLUIR` (confirmado 28/12/2026) o `BLOQUEAR` (configurable) | AGENTS §11 | CONFIRMADA (`EXCLUIR` vigente; parámetro auditable) | Calendario/Boletas | Rango con feriado descuenta solo días hábiles efectivos; permiso en feriado bloqueado; probar `EXCLUIR`, `BLOQUEAR` y `NULL` |
 | RF-007 | Permiso con goce: medio día o día completo, máximo 2 días por gestión, adjunto obligatorio, tolerancia 5 min | AGENTS §8.1 | CONFIRMADA (aplicación de tolerancia PENDIENTE_RRHH) | Boletas | Límite 2 días, adjunto obligatorio, feriados |
 | RF-008 | Dos horas administrativas: bloques 30/60/90/120, máximo 120 min/mes consolidados, 24 h de anticipación; si es menor, emergencia con justificación | AGENTS §8.2 | CONFIRMADA | Boletas | Límite mensual, normal/emergencia, marcados |
 | RN-009 | Límite mensual de dos horas se calcula sobre boletas consolidadas por RRHH | AGENTS §8.2 | CONFIRMADA | Boletas/Saldos | Rechazadas y borradores no consumen límite |
 | RF-009 | Vacación a cuenta: máximo 5 días por gestión, solo saldo disponible, anticipación mínima 24 h, justificación, medio día o día completo | AGENTS §8.3 | CONFIRMADA | Boletas | Rechazo <24 h, límite 5 días, sin saldo futuro |
 | RN-010 | Vacación a cuenta obliga a reprogramación de vacaciones programadas afectadas, directo a RRHH | AGENTS §8.3, §12 | CONFIRMADA (plazos PENDIENTE_RRHH) | Reprogramaciones | Pendiente de reprogramación asociado |
-| RF-010 | Vacación programada: misma bolsa de saldo, 1 día hasta saldo disponible no comprometido, gestión siguiente, justificación; cambios aprobados por RRHH | AGENTS §8.4 | CONFIRMADA (feriados en rango PENDIENTE_RRHH) | Boletas/Reprogramaciones | Consumo de saldo disponible, bloqueo de feriados |
+| RF-010 | Vacación programada: misma bolsa de saldo, 1 día hasta saldo disponible no comprometido, gestión siguiente, justificación; cambios aprobados por RRHH | AGENTS §8.4 | CONFIRMADA | Boletas/Reprogramaciones | Consumo de saldo disponible; feriado intermedio excluido del saldo (`EXCLUIR`) |
 | RN-011 | Estados oficiales únicos: `BORRADOR`, `ELABORADO`, `APROBADO`, `RECHAZADO`, `CONSOLIDADO`, `RECHAZADO_RRHH`; sin `ANULADO`, `AUTORIZADO` ni `OBSERVADO` | AGENTS §9 | CONFIRMADA | Boletas | Solo transiciones permitidas; resto rechazado |
 | RN-012 | Transiciones: BORRADOR→ELABORADO (funcionario); ELABORADO→APROBADO/RECHAZADO (superior); APROBADO→CONSOLIDADO/RECHAZADO_RRHH (RRHH) | AGENTS §9 | CONFIRMADA | Boletas | Pruebas de flujo y transiciones inválidas |
 | RN-013 | Rechazo automático desde `ELABORADO` por actor `SISTEMA`, libera reserva una vez; plazo configurable | AGENTS §9 | PENDIENTE_RRHH (desactivado) | Boletas/Scheduler | Tarea desactivada hasta definir plazo; idempotencia |
@@ -58,7 +58,7 @@
 | Escala de vacaciones | “Desde 2 años y menos de 5”; “desde 5 en adelante” | Al cumplir exactamente 2 años = 20; exactamente 5 años = 30 |
 | Vacación a cuenta | Requiere 24 h de anticipación (solo en plan) | Se mantiene en AGENTS.md §8.3 |
 | Rechazo automático | Mencionado como tarea programada | Actor `SISTEMA`, desde `ELABORADO`, plazo configurable, desactivado hasta definición |
-| Feriado en rango de vacaciones | Parámetro sin valor por defecto | Mientras no se defina: no permitir envío de rangos con feriados |
+| Feriado en rango de vacaciones | Parámetro sin valor por defecto | Confirmado 28/12/2026: `EXCLUIR` (el feriado no descuenta saldo); permiso en feriado bloqueado |
 
 ## Trazabilidad requisito → módulo → prueba (plan de etapas)
 
@@ -66,7 +66,7 @@
 | --- | --- | --- | --- |
 | 1 (completada) | RNF-001..005, base de RNF-003 | Monorepo, API health, Web shell, contracts | Health API (6), Angular (4), build/typecheck/lint |
 | 2 (completada) | RF-001..003, RNF-001..005 (implementación); ver avance abajo | Auth, usuarios/roles, departamentos, funcionarios/jerarquía, auditoría | Unitarias de seguridad, integración API/BD (22), permisos negativos, pruebas web (16) |
-| 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, importación Excel/CSV, políticas `EXCLUIR`/`BLOQUEAR`/`null`, tolerancia configurable |
+| 3 (completada) | RN-001..008 (reglas pendientes quedan configurables/desactivadas; #1 confirmado 28/12/2026) | Horarios, escalas/CAS, parámetros, calendario, saldos iniciales | Fronteras, importación Excel/CSV, políticas `EXCLUIR`/`BLOQUEAR`/`null`, calendario oficial 2026/2027, tolerancia configurable |
 | 4 (completada) | RN-004, RN-018..020 | Libro de movimientos, disponibilidad, reservas, transiciones, límites, ajustes y cierre anual | Integración PostgreSQL (12 subtests), unitarias (5), concurrencia e idempotencia |
 | 5 (completada) | RF-007..010, RN-009, RN-015..017, RF-012 (adjuntos) | Boletas de los cuatro tipos, dashboard/bandejas/formularios web, adjuntos y bloqueo activo | Unitarias por tipo, límites, anticipación, bloqueos, adjuntos y pruebas web |
 | 6 | RF-011, RN-012..014 (flujo completo) | Aprobaciones, bandeja RRHH, reprogramaciones | Flujo completo, auditoría |
@@ -195,3 +195,15 @@ plazo activo.
 plazo (#4), suplencias/delegaciones (#5), flujo de reprogramación directo a RR. HH. (#8), reportes
 administrativos (Etapa 8) y control de asistencia. Los pendientes #1, #2, #3, #4, #5, #6, #7, #8,
 #9, #10, #11 y #12 siguen abiertos en [`pendientes-rrhh.md`](./pendientes-rrhh.md).
+
+## Actualización — Pendiente #1 confirmado (28/12/2026)
+
+El responsable confirmó la regla de feriados: un permiso no se permite en día feriado y un feriado
+intermedio incluido en un rango de vacaciones no descuenta saldo (`EXCLUIR`). La migración
+`0010_feriados_oficiales_2026_2027.sql` fijó `holiday_in_vacation_range_policy = EXCLUIR`, cargó
+los feriados nacionales oficiales/propuesta de `Gestión 2026` (14 fechas) y `Gestión 2027` (11
+fechas), y reemplazó los feriados demo no oficiales. La semilla de desarrollo usa la misma lista y
+las gestiones renombradas. La API expone `holidayPolicyPending = false` cuando la política está
+definida y conserva el bloqueo defensivo (`HOLIDAY_POLICY_UNDEFINED`) si se vuelve a `NULL`. Las
+pruebas de integración de Etapas 3 y 5 se actualizaron para la política vigente. Los demás
+pendientes (#2–#12) continúan abiertos.

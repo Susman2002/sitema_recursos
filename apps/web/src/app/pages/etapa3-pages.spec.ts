@@ -102,7 +102,7 @@ describe('Páginas de Etapa 3', () => {
     }
   });
 
-  it('Calendario informa política sin definir y no bloquea la consulta de lectura', async () => {
+  it('Calendario informa política sin definir y oculta acciones de escritura sin permiso', async () => {
     const { fixture, httpMock } = await setup(CalendarPage, ['calendar.read']);
     try {
       httpMock.expectOne('/api/calendar/settings').flush({
@@ -110,7 +110,7 @@ describe('Páginas de Etapa 3', () => {
         holidayPolicyPending: true,
         accrualEngineEnabled: false,
         updatedAt: null,
-        notes: ['Política pendiente (#1).'],
+        notes: ['Política sin definir: los rangos con feriados se bloquean.'],
       });
       httpMock.expectOne('/api/calendar/years').flush([]);
       await fixture.whenStable();
@@ -118,8 +118,72 @@ describe('Páginas de Etapa 3', () => {
       const element = fixture.nativeElement as HTMLElement;
       const text = element.textContent ?? '';
       expect(text).toContain('Calendario laboral y feriados');
-      expect(text).toContain('Sin definir (pendiente #1)');
+      expect(text).toContain('Sin definir (bloquea rangos con feriados)');
       expect(text).not.toContain('Nueva gestión');
+      expect(text).not.toContain('Nuevo feriado');
+      expect(text).not.toContain('Importar lista');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Calendario muestra política EXCLUIR, feriados oficiales y alta manual/importación con escritura', async () => {
+    const { fixture, httpMock } = await setup(CalendarPage, ['calendar.read', 'calendar.write']);
+    try {
+      httpMock.expectOne('/api/calendar/settings').flush({
+        holidayInVacationRangePolicy: 'EXCLUIR',
+        holidayPolicyPending: false,
+        accrualEngineEnabled: false,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        notes: ['Política vigente: EXCLUIR (el feriado no descuenta saldo).'],
+      });
+      httpMock.expectOne('/api/calendar/years').flush([
+        {
+          id: 'year-2026',
+          year: 2026,
+          name: 'Gestión 2026',
+          notes: 'Feriados nacionales oficiales 2026.',
+          active: true,
+          holidaysCount: 2,
+          createdAt: '2026-12-28T00:00:00.000Z',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+        },
+      ]);
+      httpMock.expectOne('/api/calendar/holidays?year=2026').flush([
+        {
+          id: 'h-1',
+          calendarYearId: 'year-2026',
+          year: 2026,
+          date: '2026-01-01',
+          name: 'Año Nuevo',
+          isOfficial: true,
+          notes: 'DS 2750',
+          createdAt: '2026-12-28T00:00:00.000Z',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+        },
+        {
+          id: 'h-2',
+          calendarYearId: 'year-2026',
+          year: 2026,
+          date: '2026-01-02',
+          name: 'Feriado adicional por Año Nuevo',
+          isOfficial: true,
+          notes: 'DS 5510',
+          createdAt: '2026-12-28T00:00:00.000Z',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+        },
+      ]);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
+      expect(text).toContain('EXCLUIR (no descuenta el feriado)');
+      expect(text).toContain('Gestión 2026');
+      expect(text).toContain('Año Nuevo');
+      expect(text).toContain('Feriado adicional por Año Nuevo');
+      expect(text).toContain('Oficial');
+      expect(text).toContain('Nuevo feriado');
+      expect(text).toContain('Importar lista');
       httpMock.verify();
     } finally {
       httpMock.verify();

@@ -5,7 +5,7 @@
 **Autorización:** `calendar.read` para consultas (`ADMIN`, `RRHH`, `APROBADOR` y `FUNCIONARIO`); `calendar.write` para administración (`ADMIN` y `RRHH`).
 **Contratos:** `WorkCalendarYear`, `Holiday`, `CalendarDay`, `CalendarRangeCheck`, `CalendarSettings`, `ImportHolidaysRequest` en `packages/contracts/src/index.ts`.
 
-Reglas base: solo cuentan días laborables de **lunes a viernes**; sábados y domingos no descuentan saldo. Un feriado **nunca** descuenta saldo y no se permite solicitar permisos en feriados ni fines de semana. La lista oficial de feriados debe ser cargada por RR. HH. (los datos de semilla son demo no oficiales).
+Reglas base: solo cuentan días laborables de **lunes a viernes**; sábados y domingos no descuentan saldo. Un feriado **nunca** descuenta saldo y no se permite solicitar permisos en feriados ni fines de semana. La migración `0010_feriados_oficiales_2026_2027.sql` carga los feriados nacionales oficiales/propuesta de `Gestión 2026` (14 fechas) y `Gestión 2027` (11 fechas), y fija la política de feriados en rangos de vacaciones en `EXCLUIR`. `ADMIN` y `RRHH` pueden reemplazar/importar listas por gestión (`POST /holidays/import`) o agregar feriados adicionales manualmente (`POST /holidays`); los feriados departamentales/institucionales adicionales se confirman después.
 
 ## 1. Gestiones / años laborales
 
@@ -77,9 +77,9 @@ Respuesta `CalendarRangeCheck` con `totalCalendarDays`, `weekdays`, `holidayWeek
 - **`PERMISO`:** bloquea fines de semana (`WEEKEND_NOT_ALLOWED`) y feriados (`HOLIDAY_NOT_ALLOWED`); `policyApplied = NOT_APPLICABLE`.
 - **`VACACION`:**
   - Sin feriados hábiles: `policyApplied = NOT_APPLICABLE`, `valid = true`, `effectiveDays = weekdays`.
-  - `EXCLUIR`: `effectiveDays = weekdays - holidayWeekdays`; si queda en 0 agrega `NO_BUSINESS_DAYS`.
+  - `EXCLUIR` (**política vigente por defecto**): `effectiveDays = weekdays - holidayWeekdays`; si queda en 0 agrega `NO_BUSINESS_DAYS`.
   - `BLOQUEAR`: `valid = false`, `effectiveDays = 0`, error `HOLIDAY_IN_RANGE_BLOCKED`.
-  - **Sin política definida (`null`)**: `valid = false`, `effectiveDays = 0`, error `HOLIDAY_POLICY_UNDEFINED`. Es el comportamiento vigente hasta que RR. HH. confirme el pendiente #1.
+  - **Sin política definida (`null`)**: comportamiento defensivo; `valid = false`, `effectiveDays = 0`, error `HOLIDAY_POLICY_UNDEFINED`.
 
 ## 5. Parámetro de política de feriados
 
@@ -90,9 +90,12 @@ Respuesta `CalendarRangeCheck` con `totalCalendarDays`, `weekdays`, `holidayWeek
 
 Body `PATCH`: `{ "holidayInVacationRangePolicy": "EXCLUIR" }` (acepta `EXCLUIR`, `BLOQUEAR` o `null` para volver a pendiente; valor inválido → `400 INVALID_HOLIDAY_POLICY`).
 
-`CalendarSettings` expone `holidayInVacationRangePolicy` (inicialmente `null`, sin valor por defecto), `holidayPolicyPending: true`, `accrualEngineEnabled: false`, `updatedAt` y `notes` explicando los pendientes #1 y #2. El cambio queda auditado como `calendar.settings.update`.
+`CalendarSettings` expone `holidayInVacationRangePolicy` (vigente `EXCLUIR` desde la migración `0010`), `holidayPolicyPending` (`true` solo si el parámetro es `null`), `accrualEngineEnabled: false`, `updatedAt` y `notes` con la política vigente y el pendiente #2. El cambio queda auditado como `calendar.settings.update`.
 
 ## 6. Auditoría y errores
 
 - Acciones auditadas: `calendar.year.create`, `calendar.year.update`, `holiday.create`, `holiday.update`, `holiday.delete`, `holiday.import`, `calendar.settings.update`.
 - Errores comunes: `400 VALIDATION_ERROR` / `INVALID_HOLIDAY_POLICY` / `CALENDAR_YEAR_NOT_FOUND` / `HOLIDAY_YEAR_MISMATCH`, `401 TOKEN_*`, `403 FORBIDDEN`, `404 CALENDAR_YEAR_NOT_FOUND` / `HOLIDAY_NOT_FOUND`, `409 CALENDAR_YEAR_EXISTS` / `HOLIDAY_EXISTS`.
+- Feriados cargados por la migración `0010`:
+  - **2026 (14):** 01-01 Año Nuevo; 01-02 feriado adicional (DS 5510); 01-23 Creación del Estado Plurinacional (DS 5521); 02-16 y 02-17 Carnaval; 04-03 Viernes Santo; 05-01 Día del Trabajo; 06-04 Corpus Christi; 06-05 feriado adicional (DS 5521); 06-22 Año Nuevo Andino (DS 5521); 08-06 Independencia; 08-07 feriado adicional (DS 5521); 11-02 Todos los Difuntos; 12-25 Navidad.
+  - **2027 (11):** 01-01 Año Nuevo; 01-22 Creación del Estado Plurinacional; 02-08 y 02-09 Carnaval; 03-26 Viernes Santo; 05-01 Día del Trabajo; 05-27 Corpus Christi; 06-21 Año Nuevo Andino; 08-06 Independencia; 11-02 Todos los Difuntos; 12-25 Navidad. Lista base propuesta al 28/12/2026, pendiente del DS anual 2027.

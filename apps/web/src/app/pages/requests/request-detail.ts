@@ -16,6 +16,7 @@ import { TagModule } from 'primeng/tag';
 import { AuthService } from '../../core/auth.service';
 import { apiErrorMessage } from '../../core/http-error';
 import { triggerBlobDownload } from '../../core/download';
+import { laborRelationSummary } from '../../core/labor-relation';
 import { VacationRequestsApi } from '../../core/vacation-requests.api';
 import {
   REQUEST_ATTACHMENT_MAX_BYTES,
@@ -28,6 +29,7 @@ import {
   VACATION_REQUEST_STATUS_LABELS,
   VACATION_REQUEST_STATUS_SEVERITY,
   VACATION_TYPE_LABELS,
+  formatMinutesLabel,
   requestDatesLabel,
   requestQuantityLabel,
 } from './request-labels';
@@ -64,6 +66,8 @@ export class RequestDetailPage implements OnInit {
   protected readonly requestQuantityLabel = requestQuantityLabel;
   protected readonly maxAttachmentBytes = REQUEST_ATTACHMENT_MAX_BYTES;
   protected readonly formatFileSize = formatFileSize;
+  protected readonly formatMinutes = formatMinutesLabel;
+  protected readonly laborRelationSummary = laborRelationSummary;
 
   protected readonly movementTypeLabels = MOVEMENT_TYPE_LABELS;
   protected readonly requestId = signal<string | null>(null);
@@ -80,6 +84,7 @@ export class RequestDetailPage implements OnInit {
   protected readonly attachmentError = signal<string | null>(null);
   protected readonly deletingAttachmentId = signal<string | null>(null);
 
+  protected readonly previewVisible = signal(false);
   protected readonly actionVisible = signal(false);
   protected readonly action = signal<DecisionAction | null>(null);
   protected readonly actionReason = signal('');
