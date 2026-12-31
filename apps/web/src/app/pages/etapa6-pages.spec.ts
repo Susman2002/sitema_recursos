@@ -160,6 +160,8 @@ function requestFixture(overrides: Partial<VacationRequest> = {}): VacationReque
     },
     reprogrammingObligation: null,
     attachments: [],
+    correlativoAnual: null,
+    qrToken: null,
     ...overrides,
   };
 }

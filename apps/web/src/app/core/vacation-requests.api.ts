@@ -11,6 +11,7 @@ import type {
   VacationRequestPreview,
   VacationRequestRules,
   VacationRequestUsage,
+  VacationRequestVerification,
 } from '@rrhh/contracts';
 import type { Observable } from 'rxjs';
 import { ApiClient } from './api-client';
@@ -82,6 +83,13 @@ export class VacationRequestsApi {
 
   getById(id: string): Observable<VacationRequest> {
     return this.api.get<VacationRequest>(`/vacation-requests/${encodeURIComponent(id)}`);
+  }
+
+  /** Verificación pública de una boleta por token de QR (sin sesión requerida). */
+  verify(token: string): Observable<VacationRequestVerification> {
+    return this.api.get<VacationRequestVerification>(
+      `/vacation-requests/verify/${encodeURIComponent(token)}`,
+    );
   }
 
   getHistory(id: string): Observable<VacationRequestHistory> {

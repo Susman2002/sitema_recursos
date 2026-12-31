@@ -1,5 +1,7 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { encodeQrSvg } from '@rrhh/contracts';
 import type {
   VacationLedgerMovementType,
   VacationRequest,
@@ -55,6 +57,7 @@ const MOVEMENT_TYPE_LABELS: Record<VacationLedgerMovementType, string> = {
 export class RequestDetailPage implements OnInit {
   private readonly api = inject(VacationRequestsApi);
   private readonly route = inject(ActivatedRoute);
+  private readonly sanitizer = inject(DomSanitizer);
   protected readonly auth = inject(AuthService);
 
   protected readonly typeLabels = VACATION_TYPE_LABELS;
@@ -72,6 +75,22 @@ export class RequestDetailPage implements OnInit {
   protected readonly movementTypeLabels = MOVEMENT_TYPE_LABELS;
   protected readonly requestId = signal<string | null>(null);
   protected readonly request = signal<VacationRequest | null>(null);
+
+  /** Enlace público de verificación de la boleta (solo con token de QR). */
+  protected readonly qrUrl = computed<string | null>(() => {
+    const token = this.request()?.qrToken;
+    return token ? `${window.location.origin}/verificar/${token}` : null;
+  });
+
+  /** Imagen SVG del QR generada localmente desde el enlace de verificación. */
+  protected readonly qrSvg = computed<SafeHtml | null>(() => {
+    const url = this.qrUrl();
+    if (!url) {
+      return null;
+    }
+    return this.sanitizer.bypassSecurityTrustHtml(encodeQrSvg(url, { sizePx: 168 }));
+  });
+
   protected readonly history = signal<VacationRequestHistory | null>(null);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);

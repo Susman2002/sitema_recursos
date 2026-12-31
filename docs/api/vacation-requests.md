@@ -165,8 +165,10 @@ del jefe (máx. 500), y **obligatorio** en el rechazo de RR. HH. (`400 VALIDATIO
 | `POST` | `/api/vacation-requests/:id/reject` | `vacation-requests.approve` | `200 VacationRequest` (`RECHAZADO`) |
 | `POST` | `/api/vacation-requests/:id/consolidate` | `vacation-requests.consolidate` | `200 VacationRequest` (`CONSOLIDADO`) |
 | `POST` | `/api/vacation-requests/:id/reject-rrhh` | `vacation-requests.consolidate` | `200 VacationRequest` (`RECHAZADO_RRHH`) |
+| `GET` | `/api/vacation-requests/verify/:token` | **pública** | `200 VacationRequestVerification` |
 
 Las rutas estáticas (`/rules`, `/active-blocks`, `/usage`, `/preview`) se declaran antes de `/:id`.
+La verificación pública (`/verify/:token`) se declara **antes** del middleware de autenticación.
 
 ### 3.1 Listado y detalle
 
@@ -176,7 +178,8 @@ Las rutas estáticas (`/rules`, `/active-blocks`, `/usage`, `/preview`) se decla
 - `GET /api/vacation-requests/:id` responde `404 VACATION_REQUEST_NOT_FOUND` si no existe o
   `403 FORBIDDEN` si está fuera del alcance.
 - La respuesta incluye `attachments[]` (metadatos, sin contenido), `reservation` y
-  `reprogrammingObligation` cuando existen.
+  `reprogrammingObligation` cuando existen, además de `correlativoAnual` y `qrToken`
+  (`null` en borradores; asignados al enviar, ver §3.7 y §3.11).
 - **Cabecera del funcionario:** tanto `VacationRequest` como `VacationRequestPreview` incluyen
   `employeeId`, `institutionalId` (identificador institucional/de acceso, **no** es el CI), `ci`
   (CI real del funcionario; `null` en registros legados sin CI cargado), `employeeName`,
@@ -259,13 +262,20 @@ abierta. En orden:
    `disponible < días` → `422 INSUFFICIENT_VACATION_BALANCE`. Crea la reserva `ACTIVA`, inserta
    `RESERVA` con `-days` (clave `vacation_request:<id>:RESERVA`) y, si es a cuenta, crea la
    obligación de reprogramación `PENDIENTE`.
-10. Actualiza la solicitud a `ELABORADO` con `submitted_at`, `rule_snapshot` y los campos
-    resueltos; audita `vacation_request.submit` en la misma transacción.
+10. Asigna el **correlativo anual** `NNNN/AAAA` incrementando la secuencia de la gestión
+    (`vacation_request_correlative_sequences`, bloqueo de fila dentro de la misma transacción,
+    seguro ante concurrencia) y, si `qr_code_enabled` está activo, genera un **token de QR**
+    opaco aleatorio (48 caracteres hexadecimales) que guarda en `vacation_request_qr_codes`
+    con política `TOKEN_ONLY`. Luego actualiza la solicitud a `ELABORADO` con `submitted_at`,
+    `correlativo_anual`, `rule_snapshot` y los campos resueltos; audita
+    `vacation_request.submit` (incluye `correlativo`) en la misma transacción.
+    **Los borradores nunca reciben correlativo ni QR.**
 
 **Permiso y dos horas no crean reserva ni movimientos de saldo.**
 
-**Nota de alcance:** AGENTS §9 asigna correlativo y QR al pasar a `ELABORADO`; en el plan esos
-requisitos corresponden a la Etapa 7 y no se implementaron en Etapa 5.
+**Nota:** AGENTS §13 exige no exponer CI ni datos personales en claro dentro del QR; por eso el
+QR solo codifica el enlace de verificación con token (`TOKEN_ONLY`) y los datos completos se
+muestran en la página pública §3.11 (pendiente institucional #9).
 
 ### 3.8 Aprobación y rechazo del jefe (`approve` / `reject`)
 
@@ -297,6 +307,19 @@ Transacción con bloqueo de solicitud; para vacaciones bloquea saldo y reserva (
 - Guarda `rrhhDecisionAt/By/Reason`. Repetir con estado `RECHAZADO_RRHH` (con motivo válido)
   devuelve `200`; otro estado → `409 INVALID_STATE_TRANSITION`. Audita
   `vacation_request.reject_rrhh`.
+
+### 3.11 Verificación pública de QR (`GET /verify/:token`)
+
+- **Sin autenticación** (se declara antes del middleware de sesión): cualquier persona con el
+  código escaneado puede verificar la boleta.
+- El token es opaco y aleatorio (48 caracteres hexadecimales, generado con `crypto.randomBytes`);
+  longitud fuera de 16–128 o token desconocido → `404 VERIFICATION_NOT_FOUND`.
+- Respuesta `200 VacationRequestVerification` con divulgación mínima: `correlativoAnual`,
+  `vacationType`, `year`, `status`, `employeeName`, `departmentName`, fechas/cantidad,
+  `submittedAt` (envío al superior inmediato) y las decisiones de jefe inmediato y RR. HH.
+  (fecha, responsable y motivo). **No expone CI, identificadores internos ni datos de más.**
+- La UI pública es `/verificar/:token` (ruta sin guardia de sesión); el QR de la boleta codifica
+  ese enlace con la política `TOKEN_ONLY` (`qr_code_policy`), pendiente institucional #9.
 
 ## 4. Adjuntos digitalizados
 

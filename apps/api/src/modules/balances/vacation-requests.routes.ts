@@ -42,6 +42,14 @@ export function createVacationRequestsRouter(
   const router = Router();
   const service = new VacationRequestsService(pool, now);
 
+  // Verificación pública por token de QR: sin autenticación, divulgación mínima.
+  router.get(
+    '/verify/:token',
+    asyncHandler(async (req, res) => {
+      res.status(200).json(await service.verifyByToken(req.params.token));
+    }),
+  );
+
   router.use(authenticate);
 
   router.get(

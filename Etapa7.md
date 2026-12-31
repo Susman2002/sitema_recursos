@@ -2,8 +2,8 @@
 
 **Fecha:** 24 de diciembre de 2026  
 **Rama de trabajo:** `etapa-7` (creada desde `etapa-6`)  
-**Estado:** Iniciada, pendiente de implementación del correlativo y QR  
-**Migración:** Pendiente (definir en Etapa 7)  
+**Estado:** **Implementado (31/12/2026)** — correlativo y QR asignados en `submit()`; verificación pública en `/verificar/:token`; pendiente validación institucional de la política QR (pendiente #9)  
+**Migraciones:** `0007_etapa7_correlativo_qr.sql` (columna/tabla) y `0013_correlativo_qr_trazabilidad.sql` (secuencia anual, restricciones, parámetros) — ambas aplicadas
 
 **Alcance del plan:** Etapa 7 (Fases 7.1 y 7.2 del plan propuesto: correlativo anual y QR oficial).
 

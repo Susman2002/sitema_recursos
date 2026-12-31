@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { computed, signal } from '@angular/core';
+import { computed } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import type {
@@ -124,6 +124,8 @@ function requestFixture(overrides: Partial<VacationRequest> = {}): VacationReque
     reservation: null,
     reprogrammingObligation: null,
     attachments: [],
+    correlativoAnual: null,
+    qrToken: null,
     ...overrides,
   };
 }

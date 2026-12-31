@@ -1,7 +1,6 @@
 import type {
   TwoHoursDayMoment,
   VacationDayPortion,
-  VacationRequest,
   VacationRequestStatus,
   VacationRequestType,
 } from '@rrhh/contracts';
@@ -66,7 +65,11 @@ export function statusLabel(status: VacationRequestStatus): string {
   return VACATION_REQUEST_STATUS_LABELS[status];
 }
 
-export function requestDatesLabel(request: VacationRequest): string {
+/** Acepta VacationRequest o VacationRequestVerification (mismos campos de fechas). */
+export function requestDatesLabel(request: {
+  startDate: string | null;
+  endDate: string | null;
+}): string {
   if (!request.startDate) {
     return 'Sin fechas (registro histórico)';
   }
@@ -76,7 +79,11 @@ export function requestDatesLabel(request: VacationRequest): string {
   return `${request.startDate} a ${request.endDate}`;
 }
 
-export function requestQuantityLabel(request: VacationRequest): string {
+/** Acepta VacationRequest o VacationRequestVerification (mismos campos de cantidad). */
+export function requestQuantityLabel(request: {
+  minutes: number | null;
+  days: string | null;
+}): string {
   if (request.minutes !== null) {
     return `${request.minutes} minutos`;
   }

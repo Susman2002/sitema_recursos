@@ -152,10 +152,36 @@
           </span>
         </div>
       }
+      @if (current.correlativoAnual) {
+        <div class="summary-card">
+          <span class="summary-card__label">Correlativo</span>
+          <strong>{{ current.correlativoAnual }}</strong>
+          <span class="muted">Asignado al enviar la boleta.</span>
+        </div>
+      }
     </div>
 
     <h3 class="section-title">Justificación</h3>
     <p>{{ current.justification ?? 'Sin justificación registrada.' }}</p>
+
+    @if (qrSvg(); as svg) {
+      <h3 class="section-title">Código de verificación</h3>
+      <div class="qr-block">
+        <div class="qr-block__image" [innerHTML]="svg"></div>
+        <div class="qr-block__info">
+          @if (current.correlativoAnual) {
+            <strong>Correlativo {{ current.correlativoAnual }}</strong>
+          }
+          <p class="muted">
+            Escanea el código para verificar el funcionario, la unidad, la fecha de envío al
+            superior inmediato y las decisiones del trámite.
+          </p>
+          @if (qrUrl(); as url) {
+            <a class="action-link" [href]="url">Abrir página de verificación</a>
+          }
+        </div>
+      </div>
+    }
   }
 </p-card>
 

@@ -12,6 +12,7 @@ import type {
   VacationRequestPreview,
   VacationRequestRules,
   VacationRequestUsage,
+  VacationRequestVerification,
 } from '@rrhh/contracts';
 import type { Pool } from 'pg';
 import { createApp } from '../src/app.js';
@@ -899,6 +900,7 @@ test(
       });
 
       let permitRequestId = '';
+      let permitCorrelativo = '';
       let permitAttachmentId = '';
       await t.test('permiso con goce: adjunto obligatorio, bloqueo y límite anual', async () => {
         const created = await request<VacationRequest>('POST', '/api/vacation-requests', {
@@ -919,6 +921,8 @@ test(
         assert.equal(created.body.startDate, normalDate);
         assert.equal(created.body.portion, 'DIA_COMPLETO');
         assert.deepEqual(created.body.attachments, []);
+        assert.equal(created.body.correlativoAnual, null);
+        assert.equal(created.body.qrToken, null);
 
         const updatedDraft = await request<VacationRequest>(
           'PATCH',
@@ -1039,6 +1043,33 @@ test(
         assert.equal(submitted.body.attachments.length, 1);
         assert.equal(submitted.body.ruleSnapshot?.['mode'], 'SINGLE_DAY');
         assert.equal(submitted.body.ruleSnapshot?.['markToleranceMinutes'], 5);
+
+        // Correlativo anual NNNN/AAAA y QR con token opaco al pasar a ELABORADO
+        assert.match(submitted.body.correlativoAnual ?? '', /^\d{4}\/\d{4}$/);
+        assert.equal(submitted.body.correlativoAnual?.endsWith(`/${testYear}`), true);
+        permitCorrelativo = submitted.body.correlativoAnual ?? '';
+        assert.ok((submitted.body.qrToken ?? '').length >= 16);
+
+        // Verificación pública por token (sin autenticación): datos mínimos
+        const verified = await request<VacationRequestVerification>(
+          'GET',
+          `/api/vacation-requests/verify/${submitted.body.qrToken}`,
+        );
+        assert.equal(verified.status, 200);
+        assert.equal(verified.body.correlativoAnual, permitCorrelativo);
+        assert.equal(verified.body.status, 'ELABORADO');
+        assert.equal(verified.body.vacationType, 'PERMISO_CON_GOCE');
+        assert.ok(verified.body.employeeName.length > 0);
+        assert.ok(verified.body.departmentName.length > 0);
+        assert.ok(verified.body.submittedAt);
+        assert.equal(verified.body.supervisorDecisionAt, null);
+
+        const invalidVerify = await request<ErrorBody>(
+          'GET',
+          '/api/vacation-requests/verify/tokenquenoesvalido000000000',
+        );
+        assert.equal(invalidVerify.status, 404);
+        assert.equal(errorCode(invalidVerify.body), 'VERIFICATION_NOT_FOUND');
 
         const supervisorDownload = await download(
           approverToken,
@@ -1238,6 +1269,10 @@ test(
         assert.equal(submitted.status, 200);
         assert.equal(submitted.body.status, 'ELABORADO');
         assert.equal(submitted.body.reservation, null);
+        // Cada envío obtiene un correlativo distinto dentro de la misma gestión
+        assert.match(submitted.body.correlativoAnual ?? '', /^\d{4}\/\d{4}$/);
+        assert.notEqual(submitted.body.correlativoAnual, permitCorrelativo);
+        assert.ok((submitted.body.qrToken ?? '').length >= 16);
 
         const usage = await request<VacationRequestUsage>(
           'GET',

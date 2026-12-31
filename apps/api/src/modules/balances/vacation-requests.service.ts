@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   PERMISO_CON_GOCE_ANNUAL_LIMIT_DAYS,
   TWO_HOURS_DAY_MOMENTS,
@@ -30,6 +31,7 @@ import {
   type VacationRequestStatusHistoryEntry,
   type VacationRequestType,
   type VacationRequestUsage,
+  type VacationRequestVerification,
   type VacationReservation,
 } from '@rrhh/contracts';
 import type { Pool, PoolClient } from 'pg';
@@ -126,6 +128,7 @@ interface RequestRow {
   rrhh_decision_by_name: string | null;
   rrhh_decision_reason: string | null;
   correlativo_anual: string | null;
+  qr_token: string | null;
 }
 
 interface ReservationRow {
@@ -304,12 +307,15 @@ const REQUEST_SELECT = `
     r.rrhh_decision_at,
     r.rrhh_decision_by,
     ru.first_name || ' ' || ru.last_name AS rrhh_decision_by_name,
-    r.rrhh_decision_reason
+    r.rrhh_decision_reason,
+    r.correlativo_anual,
+    qr.token AS qr_token
   FROM vacation_requests r
   JOIN employees e ON e.id = r.employee_id
   JOIN departments d ON d.id = e.department_id
   LEFT JOIN users su ON su.id = r.supervisor_decision_by
   LEFT JOIN users ru ON ru.id = r.rrhh_decision_by
+  LEFT JOIN vacation_request_qr_codes qr ON qr.request_id = r.id
 `;
 
 const RESERVATION_SELECT = `
@@ -525,6 +531,60 @@ async function loadAutoRejectSettings(db: Db): Promise<AutoRejectSettings> {
   return parseAutoRejectSettings(result.rows);
 }
 
+const QR_CODE_ENABLED_PARAMETER_KEY = 'qr_code_enabled';
+const CORRELATIVO_START_NUMBER_PARAMETER_KEY = 'correlativo_start_number';
+
+/** Generación automática de QR habilitada por defecto (parámetro qr_code_enabled). */
+async function isQrCodeEnabled(db: Db): Promise<boolean> {
+  const row = await queryOne<{ value: unknown }>(
+    db,
+    'SELECT value FROM system_parameters WHERE key = $1',
+    [QR_CODE_ENABLED_PARAMETER_KEY],
+  );
+  return row?.value !== false;
+}
+
+/**
+ * Asigna el correlativo anual NNNN/AAAA de forma segura ante concurrencia:
+ * incrementa la secuencia de la gestión dentro de la misma transacción
+ * (bloqueo de fila) y nunca reutiliza números.
+ */
+async function allocateCorrelative(client: PoolClient, calendarYear: number): Promise<string> {
+  const startRow = await queryOne<{ value: unknown }>(
+    client,
+    'SELECT value FROM system_parameters WHERE key = $1',
+    [CORRELATIVO_START_NUMBER_PARAMETER_KEY],
+  );
+  const startNumber =
+    typeof startRow?.value === 'number' && Number.isInteger(startRow.value) && startRow.value >= 1
+      ? startRow.value
+      : 1;
+  await client.query(
+    `INSERT INTO vacation_request_correlative_sequences (calendar_year, last_number)
+     VALUES ($1, $2)
+     ON CONFLICT (calendar_year) DO UPDATE
+       SET last_number = GREATEST(
+             vacation_request_correlative_sequences.last_number,
+             EXCLUDED.last_number
+           ),
+           updated_at = now()`,
+    [calendarYear, startNumber - 1],
+  );
+  const updated = await queryOne<{ last_number: number }>(
+    client,
+    `UPDATE vacation_request_correlative_sequences
+        SET last_number = last_number + 1,
+            updated_at = now()
+      WHERE calendar_year = $1
+      RETURNING last_number`,
+    [calendarYear],
+  );
+  if (!updated) {
+    throw new Error('No se pudo asignar el correlativo anual');
+  }
+  return `${String(updated.last_number).padStart(4, '0')}/${calendarYear}`;
+}
+
 interface EmployeeHeaderRow {
   institutional_id: string;
   ci: string | null;
@@ -629,6 +689,52 @@ function mapRequest(
     reservation,
     reprogrammingObligation: obligation,
     attachments,
+    correlativoAnual: row.correlativo_anual,
+    qrToken: row.qr_token,
+  };
+}
+
+interface VerificationRow {
+  correlativo_anual: string | null;
+  vacation_type: VacationRequestType;
+  calendar_year: number;
+  status: VacationRequestStatus;
+  employee_name: string;
+  department_name: string;
+  start_date: string | null;
+  end_date: string | null;
+  days: string | null;
+  minutes: number | null;
+  portion: VacationDayPortion | null;
+  submitted_at: Date | null;
+  supervisor_decision_at: Date | null;
+  supervisor_decision_by_name: string | null;
+  supervisor_decision_reason: string | null;
+  rrhh_decision_at: Date | null;
+  rrhh_decision_by_name: string | null;
+  rrhh_decision_reason: string | null;
+}
+
+function mapVerification(row: VerificationRow): VacationRequestVerification {
+  return {
+    correlativoAnual: row.correlativo_anual,
+    vacationType: row.vacation_type,
+    year: row.calendar_year,
+    status: row.status,
+    employeeName: row.employee_name,
+    departmentName: row.department_name,
+    startDate: row.start_date,
+    endDate: row.end_date,
+    days: row.days === null ? null : trimDecimalText(row.days),
+    minutes: row.minutes,
+    portion: row.portion,
+    submittedAt: isoOrNull(row.submitted_at),
+    supervisorDecisionAt: isoOrNull(row.supervisor_decision_at),
+    supervisorDecisionByName: row.supervisor_decision_by_name,
+    supervisorDecisionReason: row.supervisor_decision_reason,
+    rrhhDecisionAt: isoOrNull(row.rrhh_decision_at),
+    rrhhDecisionByName: row.rrhh_decision_by_name,
+    rrhhDecisionReason: row.rrhh_decision_reason,
   };
 }
 
@@ -2355,6 +2461,7 @@ export class VacationRequestsService {
           }
         }
 
+        const correlativo = await allocateCorrelative(client, row.calendar_year);
         const snapshot = { ...resolved.ruleSnapshot, submittedAt: now.toISOString() };
         await client.query(
           `UPDATE vacation_requests
@@ -2369,6 +2476,7 @@ export class VacationRequestsService {
                second_mark_time = $10,
                modality = $11,
                rule_snapshot = $12::jsonb,
+               correlativo_anual = $13,
                status = 'ELABORADO',
                submitted_at = now(),
                updated_at = now()
@@ -2386,6 +2494,7 @@ export class VacationRequestsService {
             resolved.secondMarkTime,
             resolved.modality,
             JSON.stringify(snapshot),
+            correlativo,
           ],
         );
         await insertStatusHistory(client, {
@@ -2395,6 +2504,22 @@ export class VacationRequestsService {
           actorUserId: actor.userId,
           metadata: { reservationId, modality: resolved.modality },
         });
+        if (await isQrCodeEnabled(client)) {
+          const qrToken = randomBytes(24).toString('hex');
+          await client.query(
+            `INSERT INTO vacation_request_qr_codes (request_id, token, metadata)
+             VALUES ($1, $2, $3::jsonb)`,
+            [
+              row.id,
+              qrToken,
+              JSON.stringify({
+                policy: 'TOKEN_ONLY',
+                correlative: correlativo,
+                year: row.calendar_year,
+              }),
+            ],
+          );
+        }
         await recordAudit(client, {
           actorUserId: actor.userId,
           action: 'vacation_request.submit',
@@ -2411,6 +2536,7 @@ export class VacationRequestsService {
             minutes: resolved.minutes,
             modality: resolved.modality,
             reservationId,
+            correlativo,
           },
         });
         return fetchRequestWithDetails(client, row.id);
@@ -2418,6 +2544,52 @@ export class VacationRequestsService {
     } catch (error) {
       throw translateRequestWriteError(error);
     }
+  }
+
+  /**
+   * Verificación pública de una boleta por token de QR (sin autenticación).
+   * Divulgación mínima: sin CI ni identificadores internos (pendiente #9).
+   */
+  async verifyByToken(tokenInput: unknown): Promise<VacationRequestVerification> {
+    const token = typeof tokenInput === 'string' ? tokenInput.trim() : '';
+    if (token.length < 16 || token.length > 128) {
+      throw notFound('Código de verificación no encontrado', 'VERIFICATION_NOT_FOUND');
+    }
+    const row = await queryOne<VerificationRow>(
+      this.pool,
+      `SELECT
+         r.correlativo_anual,
+         r.vacation_type,
+         r.calendar_year,
+         r.status,
+         e.first_name || ' ' || e.last_name AS employee_name,
+         d.name AS department_name,
+         to_char(r.start_date, 'YYYY-MM-DD') AS start_date,
+         to_char(r.end_date, 'YYYY-MM-DD') AS end_date,
+         r.days::text AS days,
+         r.minutes,
+         r.portion,
+         r.submitted_at,
+         r.supervisor_decision_at,
+         su.first_name || ' ' || su.last_name AS supervisor_decision_by_name,
+         r.supervisor_decision_reason,
+         r.rrhh_decision_at,
+         ru.first_name || ' ' || ru.last_name AS rrhh_decision_by_name,
+         r.rrhh_decision_reason
+       FROM vacation_request_qr_codes qr
+       JOIN vacation_requests r ON r.id = qr.request_id
+       JOIN employees e ON e.id = r.employee_id
+       JOIN departments d ON d.id = e.department_id
+       LEFT JOIN users su ON su.id = r.supervisor_decision_by
+       LEFT JOIN users ru ON ru.id = r.rrhh_decision_by
+       WHERE qr.token = $1
+         AND r.status <> 'BORRADOR'`,
+      [token],
+    );
+    if (!row) {
+      throw notFound('Código de verificación no encontrado', 'VERIFICATION_NOT_FOUND');
+    }
+    return mapVerification(row);
   }
 
   async approve(

@@ -9,6 +9,11 @@ export const routes: Routes = [
     canActivate: [publicOnlyGuard],
   },
   {
+    path: 'verificar/:token',
+    loadComponent: () => import('./pages/verify/verify').then((m) => m.VerifyPage),
+    title: 'Verificación de boleta - RR. HH. AGEMED',
+  },
+  {
     path: '',
     loadComponent: () => import('./layout/shell/shell').then((m) => m.Shell),
     canActivate: [authGuard],

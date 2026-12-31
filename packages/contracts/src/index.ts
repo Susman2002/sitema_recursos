@@ -991,6 +991,36 @@ export interface VacationRequest extends VacationRequestEmployeeHeader {
   reservation: VacationReservation | null;
   reprogrammingObligation: VacationReprogrammingObligation | null;
   attachments: VacationRequestAttachment[];
+  /** Correlativo anual NNNN/AAAA asignado al pasar a ELABORADO; null en borradores. */
+  correlativoAnual: string | null;
+  /** Token opaco de verificación QR (política TOKEN_ONLY); null en borradores. */
+  qrToken: string | null;
+}
+
+/**
+ * Resultado de la verificación pública de una boleta por token de QR.
+ * Divulgación mínima: sin CI ni identificadores internos; los datos personales
+ * se muestran solo bajo demanda al escanear el QR (pendiente #9).
+ */
+export interface VacationRequestVerification {
+  correlativoAnual: string | null;
+  vacationType: VacationRequestType;
+  year: number;
+  status: VacationRequestStatus;
+  employeeName: string;
+  departmentName: string;
+  startDate: string | null;
+  endDate: string | null;
+  days: string | null;
+  minutes: number | null;
+  portion: VacationDayPortion | null;
+  submittedAt: string | null;
+  supervisorDecisionAt: string | null;
+  supervisorDecisionByName: string | null;
+  supervisorDecisionReason: string | null;
+  rrhhDecisionAt: string | null;
+  rrhhDecisionByName: string | null;
+  rrhhDecisionReason: string | null;
 }
 
 export interface CreateVacationRequestInput {
@@ -1282,3 +1312,6 @@ export interface VacationYearClosure {
   rows: VacationYearClosureRow[];
   reused: boolean;
 }
+
+/* Generador nativo de códigos QR (SVG) usado por la web para las boletas. */
+export * from './qr-svg.js';

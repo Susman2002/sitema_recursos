@@ -246,6 +246,8 @@ function requestFixture(overrides: Partial<VacationRequest> = {}): VacationReque
     reservation: null,
     reprogrammingObligation: null,
     attachments: [],
+    correlativoAnual: null,
+    qrToken: null,
     ...overrides,
   };
 }
@@ -823,6 +825,78 @@ describe('Páginas de Etapa 5', () => {
       expect(bodyText).toContain('Item N° 10');
       expect(bodyText).toContain('Trámite personal');
       expect(bodyText).toContain('respaldo.pdf');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Detalle de boleta emitida muestra correlativo y QR de verificación', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestDetailPage,
+      user,
+      routeStub({ id: REQUEST_ID }),
+    );
+    try {
+      const qrToken = 'a'.repeat(48);
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}`)
+        .flush(
+          requestFixture({
+            status: 'ELABORADO',
+            submittedAt: `${YEAR}-01-11T09:00:00.000Z`,
+            correlativoAnual: `0042/${YEAR}`,
+            qrToken,
+          }),
+        );
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const content = text(fixture);
+      expect(content).toContain(`0042/${YEAR}`);
+      expect(content).toContain('Código de verificación');
+      expect(content).toContain('Escanea el código para verificar');
+
+      const html = fixture.nativeElement as HTMLElement;
+      expect(html.querySelector('.qr-block__image svg')).toBeTruthy();
+      const link = html.querySelector<HTMLAnchorElement>('.qr-block__info a');
+      expect(link?.getAttribute('href')).toContain(`/verificar/${qrToken}`);
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Detalle de borrador no muestra QR ni correlativo', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestDetailPage,
+      user,
+      routeStub({ id: REQUEST_ID }),
+    );
+    try {
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}`)
+        .flush(requestFixture({ status: 'BORRADOR' }));
+      httpMock
+        .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
+        .flush(historyFixture());
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const content = text(fixture);
+      expect(content).not.toContain('Código de verificación');
+      expect((fixture.nativeElement as HTMLElement).querySelector('.qr-block')).toBeNull();
       httpMock.verify();
     } finally {
       httpMock.verify();
