@@ -1,0 +1,103 @@
+<div class="verify-page">
+  <p-card>
+    <div class="page-heading">
+      <h2>Verificación de boleta</h2>
+      <p class="page-subtitle">Información oficial de trazabilidad de la solicitud.</p>
+    </div>
+
+    @if (loading()) {
+      <p class="empty-state">Verificando el código…</p>
+    }
+
+    @if (error(); as message) {
+      <p class="error" role="alert">{{ message }}</p>
+      <div class="actions">
+        <a class="action-link" routerLink="/">Ir al inicio</a>
+      </div>
+    }
+
+    @if (verification(); as current) {
+      <div class="toolbar">
+        <div class="actions">
+          <p-tag
+            [value]="statusLabels[current.status]"
+            [severity]="statusSeverity[current.status]"
+          />
+          @if (current.correlativoAnual) {
+            <strong class="verify-correlative">Correlativo {{ current.correlativoAnual }}</strong>
+          }
+        </div>
+        <span class="muted">Gestión {{ current.year }}</span>
+      </div>
+
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-card__label">Funcionario</span>
+          <strong>{{ current.employeeName }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Unidad / Departamento</span>
+          <strong>{{ current.departmentName }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Tipo de boleta</span>
+          <strong>{{ typeLabels[current.vacationType] }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Fechas</span>
+          <strong>{{ requestDatesLabel(current) }}</strong>
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Cantidad</span>
+          @if (current.minutes !== null) {
+            <strong>{{ formatMinutes(current.minutes) }}</strong>
+          } @else {
+            <strong>{{ requestQuantityLabel(current) }}</strong>
+            @if (current.portion) {
+              <span class="muted">{{ portionLabels[current.portion] }}</span>
+            }
+          }
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">Enviada al superior</span>
+          <strong>{{ formatDateTime(current.submittedAt) }}</strong>
+        </div>
+      </div>
+
+      <h3 class="section-title">Decisiones del trámite</h3>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-card__label">Jefe inmediato</span>
+          @if (current.supervisorDecisionAt) {
+            <strong>{{ current.supervisorDecisionByName ?? 'Decisión registrada' }}</strong>
+            <span class="muted">{{ formatDateTime(current.supervisorDecisionAt) }}</span>
+            @if (current.supervisorDecisionReason) {
+              <span class="muted">Motivo: {{ current.supervisorDecisionReason }}</span>
+            }
+          } @else {
+            <strong>Pendiente</strong>
+            <span class="muted">Sin decisión registrada del superior.</span>
+          }
+        </div>
+        <div class="summary-card">
+          <span class="summary-card__label">RR. HH.</span>
+          @if (current.rrhhDecisionAt) {
+            <strong>{{ current.rrhhDecisionByName ?? 'Decisión registrada' }}</strong>
+            <span class="muted">{{ formatDateTime(current.rrhhDecisionAt) }}</span>
+            @if (current.rrhhDecisionReason) {
+              <span class="muted">Motivo: {{ current.rrhhDecisionReason }}</span>
+            }
+          } @else {
+            <strong>Pendiente</strong>
+            <span class="muted">Sin decisión registrada de RR. HH.</span>
+          }
+        </div>
+      </div>
+
+      <p class="muted">
+        Este código QR no contiene datos personales en claro: la información se muestra únicamente
+        al escanearlo.
+      </p>
+    }
+  </p-card>
+</div>
