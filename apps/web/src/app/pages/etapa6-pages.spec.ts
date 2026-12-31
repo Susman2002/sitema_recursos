@@ -49,9 +49,9 @@ function authWith(user: AuthUser): Partial<AuthService> {
   };
 }
 
-function routeStub(options: { id?: string }): Partial<ActivatedRoute> {
+function routeStub(options: { id?: string; query?: Record<string, string> }): Partial<ActivatedRoute> {
   const paramMap: ParamMap = convertToParamMap(options.id ? { id: options.id } : {});
-  const queryParamMap: ParamMap = convertToParamMap({});
+  const queryParamMap: ParamMap = convertToParamMap(options.query ?? {});
   return {
     snapshot: { paramMap, queryParamMap } as ActivatedRoute['snapshot'],
   };
@@ -346,6 +346,37 @@ describe('Páginas de Etapa 6', () => {
       fixture.detectChanges();
       content = text(fixture);
       expect(content).toContain('SIS-010');
+      expect(content).toContain('Funcionario Subordinado');
+      expect(content).toContain('Elaborado');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Bandeja del jefe abre directamente la pestaña indicada en ?tab=', async () => {
+    const user = authUser('emp-supervisor-9', [
+      'vacation-balances.read',
+      'vacation-requests.approve',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestListPage,
+      user,
+      routeStub({ query: { tab: 'aprobar' } }),
+    );
+    try {
+      httpMock.expectOne('/api/vacation-requests').flush([]);
+      httpMock
+        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
+        .flush([]);
+      httpMock
+        .expectOne('/api/vacation-requests/approver-inbox')
+        .flush([requestFixture()]);
+
+      await fixture.whenStable();
+      fixture.detectChanges();
+      const content = text(fixture);
+      expect(content).toContain('Por aprobar (1)');
       expect(content).toContain('Funcionario Subordinado');
       expect(content).toContain('Elaborado');
       httpMock.verify();

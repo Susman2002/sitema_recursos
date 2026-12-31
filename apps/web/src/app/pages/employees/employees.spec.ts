@@ -153,7 +153,10 @@ interface EmployeesPageInternals {
   maxSeniorityDate(): string;
 }
 
-async function setup(initialEmployees: Employee[] = []): Promise<{
+async function setup(
+  initialEmployees: Employee[] = [],
+  permissions: PermissionCode[] = ALL_PERMISSIONS,
+): Promise<{
   fixture: ComponentFixture<EmployeesPage>;
   httpMock: HttpTestingController;
   component: EmployeesPageInternals;
@@ -163,24 +166,29 @@ async function setup(initialEmployees: Employee[] = []): Promise<{
     providers: [
       provideHttpClient(),
       provideHttpClientTesting(),
-      { provide: AuthService, useValue: authWith(ALL_PERMISSIONS) },
+      { provide: AuthService, useValue: authWith(permissions) },
     ],
   }).compileComponents();
   const httpMock = TestBed.inject(HttpTestingController);
   const fixture = TestBed.createComponent(EmployeesPage);
   fixture.detectChanges();
-  httpMock.expectOne('/api/departments').flush([
-    {
-      id: DEPARTMENT_ID,
-      code: 'U-01',
-      name: 'Unidad de Pruebas',
-      parentId: null,
-      active: true,
-      createdAt: '2026-01-01T00:00:00.000Z',
-      updatedAt: '2026-01-01T00:00:00.000Z',
-    },
-  ]);
-  httpMock.expectOne('/api/employees').flush(initialEmployees);
+  if (permissions.includes('employees.write')) {
+    httpMock.expectOne('/api/departments').flush([
+      {
+        id: DEPARTMENT_ID,
+        code: 'U-01',
+        name: 'Unidad de Pruebas',
+        parentId: null,
+        active: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+  }
+  const employeesPath = permissions.includes('employees.read')
+    ? '/api/employees'
+    : '/api/employees/mine/subordinates';
+  httpMock.expectOne(employeesPath).flush(initialEmployees);
   await fixture.whenStable();
   fixture.detectChanges();
   return {
@@ -191,6 +199,29 @@ async function setup(initialEmployees: Employee[] = []): Promise<{
 }
 
 describe('EmployeesPage', () => {
+  it('para el aprobador carga solo sus subordinados y ofrece solo lectura', async () => {
+    const subordinate = employeeFixture({
+      id: 'emp-sub-0001',
+      institutionalId: 'FUN-009',
+      firstName: 'Subordinado',
+      lastName: 'Ejemplo',
+    });
+    const { fixture, httpMock } = await setup([subordinate], ['employees.read.scope']);
+    try {
+      const content = (fixture.nativeElement as HTMLElement).textContent ?? '';
+      expect(content).toContain('Solo los funcionarios bajo tu mando');
+      expect(content).toContain('Consulta de solo lectura');
+      expect(content).toContain('Ejemplo, Subordinado');
+      expect(content).toContain('Ver');
+      expect(content).not.toContain('Nuevo funcionario');
+      expect(content).not.toContain('Editar');
+      // verify() falla si se pidieron /api/employees o /api/departments
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
   it('filtra por nombre, CI y departamento y ordena por fecha de creación descendente', async () => {
     const older = employeeFixture({
       id: 'emp-older',

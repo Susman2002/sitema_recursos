@@ -166,6 +166,7 @@ del jefe (máx. 500), y **obligatorio** en el rechazo de RR. HH. (`400 VALIDATIO
 | `POST` | `/api/vacation-requests/:id/consolidate` | `vacation-requests.consolidate` | `200 VacationRequest` (`CONSOLIDADO`) |
 | `POST` | `/api/vacation-requests/:id/reject-rrhh` | `vacation-requests.consolidate` | `200 VacationRequest` (`RECHAZADO_RRHH`) |
 | `GET` | `/api/vacation-requests/verify/:token` | **pública** | `200 VacationRequestVerification` |
+| `GET` | `/api/vacation-requests/approver-decisions` | `vacation-requests.approve` | `200 VacationRequest[]` |
 
 Las rutas estáticas (`/rules`, `/active-blocks`, `/usage`, `/preview`) se declaran antes de `/:id`.
 La verificación pública (`/verify/:token`) se declara **antes** del middleware de autenticación.
@@ -320,6 +321,14 @@ Transacción con bloqueo de solicitud; para vacaciones bloquea saldo y reserva (
   (fecha, responsable y motivo). **No expone CI, identificadores internos ni datos de más.**
 - La UI pública es `/verificar/:token` (ruta sin guardia de sesión); el QR de la boleta codifica
   ese enlace con la política `TOKEN_ONLY` (`qr_code_policy`), pendiente institucional #9.
+
+### 3.12 Decisiones del aprobador (`GET /approver-decisions`)
+
+- Requiere `vacation-requests.approve` (`403 FORBIDDEN` sin el permiso).
+- Devuelve hasta **10** boletas decididas por el propio usuario
+  (`supervisor_decision_by` = usuario autenticado y `supervisor_decision_at` no nulo), ordenadas
+  por fecha de decisión descendente; incluye el estado actual y `supervisorDecisionReason`.
+- La usa el panel de inicio del aprobador para mostrar su historial de aprobaciones y rechazos.
 
 ## 4. Adjuntos digitalizados
 

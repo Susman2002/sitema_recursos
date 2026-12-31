@@ -6,22 +6,25 @@ import { vi } from 'vitest';
 import { AuthService } from '../../core/auth.service';
 import { Shell } from './shell';
 
-function userWith(permissions: PermissionCode[]): AuthUser {
+function userWith(permissions: PermissionCode[], roles: AuthUser['roles'] = ['FUNCIONARIO']): AuthUser {
   return {
     id: '11111111-1111-4111-8111-111111111111',
     username: 'demo',
     email: 'demo@agemed.test',
     firstName: 'Demo',
     lastName: 'Prueba',
-    roles: ['FUNCIONARIO'],
+    roles,
     permissions,
     employeeId: null,
   };
 }
 
-function setup(permissions: PermissionCode[]): HTMLElement {
+function setup(
+  permissions: PermissionCode[],
+  roles: AuthUser['roles'] = ['FUNCIONARIO'],
+): HTMLElement {
   TestBed.resetTestingModule();
-  const currentUser = signal<AuthUser | null>(userWith(permissions));
+  const currentUser = signal<AuthUser | null>(userWith(permissions, roles));
   TestBed.configureTestingModule({
     imports: [Shell],
     providers: [
@@ -119,5 +122,29 @@ describe('Shell', () => {
       (link.textContent ?? '').trim(),
     );
     expect(scopeLinks).toContain('Funcionarios');
+  });
+
+  it('oculta Unidades al aprobador aunque tenga departments.read', () => {
+    const approver = setup(
+      [
+        'departments.read',
+        'employees.read.scope',
+        'vacation-balances.read',
+        'vacation-requests.approve',
+      ],
+      ['APROBADOR'],
+    );
+    const approverLinks = Array.from(approver.querySelectorAll('nav a')).map((link) =>
+      (link.textContent ?? '').trim(),
+    );
+    expect(approverLinks).not.toContain('Unidades');
+    expect(approverLinks).toContain('Funcionarios');
+    expect(approverLinks).toContain('Saldos y boletas');
+
+    const rrhh = setup(['departments.read', 'employees.read'], ['RRHH']);
+    const rrhhLinks = Array.from(rrhh.querySelectorAll('nav a')).map((link) =>
+      (link.textContent ?? '').trim(),
+    );
+    expect(rrhhLinks).toContain('Unidades');
   });
 });

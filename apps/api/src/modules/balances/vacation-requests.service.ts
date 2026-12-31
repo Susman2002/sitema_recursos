@@ -3032,6 +3032,28 @@ export class VacationRequestsService {
     };
   }
 
+  /**
+   * Últimas boletas decididas por este aprobador (aprobadas o rechazadas),
+   * más recientes primero, para el historial de su panel de inicio.
+   */
+  async listApproverDecisions(actor: VacationActor): Promise<VacationRequest[]> {
+    if (!actor.permissions.includes('vacation-requests.approve')) {
+      throw forbidden('No tiene permiso para consultar el historial de decisiones');
+    }
+    if (!actor.userId) {
+      return [];
+    }
+    const result = await this.pool.query<RequestRow>(
+      `${REQUEST_SELECT}
+       WHERE r.supervisor_decision_by = $1
+         AND r.supervisor_decision_at IS NOT NULL
+       ORDER BY r.supervisor_decision_at DESC, r.id DESC
+       LIMIT 10`,
+      [actor.userId],
+    );
+    return mapRowsWithDetails(this.pool, result.rows);
+  }
+
   async listApproverInbox(
     actor: VacationActor,
     query: VacationRequestListQuery = {},

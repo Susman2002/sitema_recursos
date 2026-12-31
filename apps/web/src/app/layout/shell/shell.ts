@@ -41,6 +41,19 @@ export class Shell {
   protected readonly passwordSubmitting = signal(false);
   protected readonly passwordError = signal<string | null>(null);
 
+  /**
+   * Unidades organizacionales: solo ADMIN/RR. HH. La consulta también existe para el
+   * aprobador (departments.read), pero no le sirve y se oculta de su menú.
+   */
+  protected showUnidades(): boolean {
+    if (!this.auth.hasPermission('departments.read')) {
+      return false;
+    }
+    const roles = this.auth.user()?.roles ?? [];
+    const isAdminOrRrhh = roles.includes('ADMIN') || roles.includes('RRHH');
+    return isAdminOrRrhh || !roles.includes('APROBADOR');
+  }
+
   protected openPasswordDialog(): void {
     this.currentPassword.set('');
     this.newPassword.set('');

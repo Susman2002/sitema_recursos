@@ -1443,6 +1443,31 @@ test(
         assert.equal(rejectWithoutReservation.body.status, 'RECHAZADO');
         assert.equal(rejectWithoutReservation.body.reservation, null);
 
+        // Historial de decisiones del aprobador (últimas boletas que decidió)
+        const decisions = await request<VacationRequest[]>(
+          'GET',
+          '/api/vacation-requests/approver-decisions',
+          { token: approverToken },
+        );
+        assert.equal(decisions.status, 200);
+        const decided = decisions.body.find((item) => item.id === normalDraft.body.id);
+        assert.ok(decided, 'la boleta rechazada debe aparecer en el historial');
+        assert.equal(decided.status, 'RECHAZADO');
+        assert.equal(decided.supervisorDecisionReason, 'No corresponde');
+        assert.ok(decided.supervisorDecisionAt);
+        assert.ok(
+          decisions.body.every((item) => item.supervisorDecisionAt !== null),
+          'solo boletas con decisión registrada',
+        );
+
+        const funcDecisions = await request<ErrorBody>(
+          'GET',
+          '/api/vacation-requests/approver-decisions',
+          { token: funcToken },
+        );
+        assert.equal(funcDecisions.status, 403);
+        assert.equal(errorCode(funcDecisions.body), 'FORBIDDEN');
+
         const usageFinal = await request<VacationRequestUsage>(
           'GET',
           `/api/vacation-requests/usage?year=${testYear}&month=${emergencyMonth}`,

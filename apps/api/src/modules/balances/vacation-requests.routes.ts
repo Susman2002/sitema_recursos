@@ -119,6 +119,14 @@ export function createVacationRequestsRouter(
   );
 
   router.get(
+    '/approver-decisions',
+    requirePermission('vacation-requests.approve'),
+    asyncHandler(async (req, res) => {
+      res.status(200).json(await service.listApproverDecisions(toActor(req)));
+    }),
+  );
+
+  router.get(
     '/rrhh-inbox',
     requirePermission('vacation-requests.consolidate'),
     asyncHandler(async (req, res) => {

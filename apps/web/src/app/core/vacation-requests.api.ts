@@ -107,6 +107,11 @@ export class VacationRequestsApi {
     );
   }
 
+  /** Últimas boletas aprobadas o rechazadas por el aprobador autenticado. */
+  getApproverDecisions(): Observable<VacationRequest[]> {
+    return this.api.get<VacationRequest[]>('/vacation-requests/approver-decisions');
+  }
+
   getRrhhInbox(filters: VacationRequestFilters = {}): Observable<VacationRequest[]> {
     return this.api.get<VacationRequest[]>(
       `/vacation-requests/rrhh-inbox${queryString({

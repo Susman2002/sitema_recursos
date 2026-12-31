@@ -8,7 +8,8 @@
         </p>
       } @else if (mode() === 'subordinates') {
         <p class="page-subtitle">
-          Funcionarios con asignación vigente como subordinados · más recientes primero.
+          Solo los funcionarios bajo tu mando (asignación vigente de superior inmediato) · más
+          recientes primero.
         </p>
       } @else {
         <p class="page-subtitle">Solo puede consultar su propia ficha de funcionario.</p>
@@ -18,6 +19,13 @@
       <p-button label="Nuevo funcionario" icon="pi pi-plus" (onClick)="openCreate()" />
     }
   </div>
+
+  @if (mode() === 'subordinates' && !canWrite()) {
+    <p class="notice" role="status">
+      Consulta de solo lectura: puede ver los datos de sus subordinados, pero no crear ni editar
+      funcionarios.
+    </p>
+  }
 
   @if (error(); as message) {
     <p class="error" role="alert">{{ message }}</p>

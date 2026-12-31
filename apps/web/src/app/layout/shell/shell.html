@@ -41,7 +41,7 @@
           <span>Reprogramaciones</span>
         </a>
       }
-      @if (auth.hasPermission('departments.read')) {
+      @if (showUnidades()) {
         <a routerLink="/unidades" routerLinkActive="active">
           <i class="pi pi-building" aria-hidden="true"></i>
           <span>Unidades</span>

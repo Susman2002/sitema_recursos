@@ -243,6 +243,8 @@ describe('Home', () => {
     expect(text).toContain('Estado de mi boleta');
     expect(text).toContain('Elaborado');
     expect(text).not.toContain('Estado del sistema');
+    expect(text).toContain('Bienvenido/a, Ana Pérez');
+    expect(text).toContain('Que tengas un excelente día');
     httpMock.expectNone('/api/health');
   });
 
@@ -259,5 +261,144 @@ describe('Home', () => {
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
     expect(text).toContain('no tiene un funcionario vinculado');
     httpMock.expectNone('/api/health');
+  });
+
+  it('para APROBADOR muestra bienvenida, pendientes e historial sin datos de sesión ni estado del sistema', async () => {
+    const permissions: PermissionCode[] = [
+      'vacation-balances.read',
+      'vacation-requests.approve',
+    ];
+    const { httpMock } = await setup({
+      user: authUser(['APROBADOR'], 'emp-sup-0001', permissions),
+      hasPermission: (permission) => permissions.includes(permission),
+    });
+    const fixture = TestBed.createComponent(Home);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/vacation-requests/approver-inbox').flush([
+      requestFixture({ id: 'req-pend-1', employeeName: 'Subordinado Primero' }),
+      requestFixture({
+        id: 'req-pend-2',
+        employeeName: 'Subordinado Segundo',
+        vacationType: 'DOS_HORAS_ADMINISTRATIVAS',
+        days: null,
+        minutes: 60,
+        portion: null,
+      }),
+    ]);
+    httpMock.expectOne('/api/vacation-requests/approver-decisions').flush([
+      requestFixture({
+        id: 'req-dec-1',
+        employeeName: 'Subordinado Rechazado',
+        status: 'RECHAZADO',
+        supervisorDecisionAt: `${YEAR}-01-12T09:00:00.000Z`,
+        supervisorDecisionReason: 'No hay disponibilidad en las fechas',
+      }),
+      requestFixture({
+        id: 'req-dec-2',
+        employeeName: 'Subordinado Aprobado',
+        status: 'APROBADO',
+        supervisorDecisionAt: `${YEAR}-01-13T09:00:00.000Z`,
+        supervisorDecisionReason: null,
+      }),
+    ]);
+    httpMock.expectNone('/api/health');
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    const content = element.textContent ?? '';
+
+    expect(content).toContain('Hola, Ana Pérez');
+    expect(content).toContain('Bienvenido/a al panel');
+    expect(content).toContain('Solicitudes de tus subordinados');
+    expect(content).toContain('2 solicitud(es)');
+    expect(content).toContain('Subordinado Primero');
+    expect(content).toContain('Subordinado Segundo');
+    // Sin datos de sesión ni estado del sistema
+    expect(content).not.toContain('Datos de la sesión');
+    expect(content).not.toContain('Sesión iniciada como');
+    expect(content).not.toContain('Estado del sistema');
+    expect(content).not.toContain('Bienvenido/a, Ana Pérez');
+
+    // Historial de decisiones del aprobador
+    expect(content).toContain('Últimas boletas que aprobaste o rechazaste');
+    expect(content).toContain('Subordinado Rechazado');
+    expect(content).toContain('No hay disponibilidad en las fechas');
+    expect(content).toContain('Subordinado Aprobado');
+    expect(content).toContain('Rechazado');
+    expect(content).toContain('Aprobado');
+    expect(content).toContain('Fecha de decisión');
+
+    // La bienvenida es lo primero que se ve
+    expect(content.indexOf('Hola, Ana Pérez')).toBeLessThan(
+      content.indexOf('Solicitudes de tus subordinados'),
+    );
+    expect(content.indexOf('Solicitudes de tus subordinados')).toBeLessThan(
+      content.indexOf('Últimas boletas que aprobaste o rechazaste'),
+    );
+
+    const hrefs = Array.from(element.querySelectorAll('a')).map(
+      (anchor) => anchor.getAttribute('href') ?? '',
+    );
+    expect(hrefs.some((href) => href.includes('/solicitudes/req-pend-1'))).toBe(true);
+    expect(hrefs.some((href) => href.includes('/solicitudes/req-dec-1'))).toBe(true);
+    expect(
+      hrefs.some((href) => href.includes('/solicitudes/lista') && href.includes('tab=aprobar')),
+    ).toBe(true);
+  });
+
+  it('para APROBADOR sin datos informa que todo está al día y no hay decisiones', async () => {
+    const permissions: PermissionCode[] = [
+      'vacation-balances.read',
+      'vacation-requests.approve',
+    ];
+    const { httpMock } = await setup({
+      user: authUser(['APROBADOR'], 'emp-sup-0001', permissions),
+      hasPermission: (permission) => permissions.includes(permission),
+    });
+    const fixture = TestBed.createComponent(Home);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/vacation-requests/approver-inbox').flush([]);
+    httpMock.expectOne('/api/vacation-requests/approver-decisions').flush([]);
+    httpMock.expectNone('/api/health');
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(content).toContain('Hola, Ana Pérez');
+    expect(content).toContain(
+      'No tienes solicitudes de tus subordinados pendientes de revisión. Todo al día.',
+    );
+    expect(content).toContain('Aún no has aprobado ni rechazado boletas.');
+    expect(content).not.toContain('Estado del sistema');
+  });
+
+  it('para RR. HH. sin permiso de aprobación no consulta la bandeja del aprobador', async () => {
+    const permissions: PermissionCode[] = ['vacation-balances.read', 'vacation-requests.consolidate'];
+    const { httpMock } = await setup({
+      user: authUser(['RRHH'], 'emp-rrhh-0001', permissions),
+      hasPermission: (permission) => permissions.includes(permission),
+    });
+    const fixture = TestBed.createComponent(Home);
+    fixture.detectChanges();
+
+    httpMock.expectOne('/api/health').flush({
+      status: 'ok',
+      service: 'rrhh-api',
+      timestamp: '2026-12-31T00:00:00.000Z',
+      database: { status: 'up' },
+    });
+    httpMock.expectNone('/api/vacation-requests/approver-inbox');
+    httpMock.expectNone('/api/vacation-requests/approver-decisions');
+
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const content = (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(content).toContain('Bienvenido/a, Ana Pérez');
+    expect(content).not.toContain('Solicitudes de tus subordinados');
+    // RR. HH. conserva su vista con estado del sistema
+    expect(content).toContain('Estado del sistema');
   });
 });

@@ -58,6 +58,11 @@ export class Home implements OnInit {
   protected readonly usage = signal<VacationRequestUsage | null>(null);
   protected readonly employeeRequests = signal<VacationRequest[]>([]);
 
+  protected readonly pendingRequests = signal<VacationRequest[]>([]);
+  protected readonly decisionHistory = signal<VacationRequest[]>([]);
+  protected readonly approverLoading = signal(false);
+  protected readonly approverError = signal<string | null>(null);
+
   protected readonly latestEmitted = computed<VacationRequest | null>(() => {
     const emitted = this.employeeRequests().filter(
       (request) => request.status !== 'BORRADOR',
@@ -78,9 +83,14 @@ export class Home implements OnInit {
   ngOnInit(): void {
     if (this.isFuncionarioHome()) {
       this.loadEmployeeHome();
-    } else {
-      this.refresh();
+      return;
     }
+    // El panel del aprobador es autocontenido: sin datos de sesión ni estado del sistema.
+    if (this.canApprove()) {
+      this.loadApproverPanel();
+      return;
+    }
+    this.refresh();
   }
 
   protected isFuncionarioHome(): boolean {
@@ -93,6 +103,55 @@ export class Home implements OnInit {
 
   protected canWrite(): boolean {
     return this.auth.hasPermission('vacation-requests.write');
+  }
+
+  protected canApprove(): boolean {
+    return this.auth.hasPermission('vacation-requests.approve');
+  }
+
+  /**
+   * Panel del aprobador: solicitudes de subordinados pendientes de revisión
+   * y historial de las últimas boletas que aprobó o rechazó.
+   */
+  protected loadApproverPanel(): void {
+    this.approverLoading.set(true);
+    this.approverError.set(null);
+    forkJoin({
+      pending: this.requestsApi.getApproverInbox(),
+      decisions: this.requestsApi.getApproverDecisions(),
+    }).subscribe({
+      next: ({ pending, decisions }) => {
+        this.pendingRequests.set(pending);
+        this.decisionHistory.set(decisions);
+        this.approverLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.approverLoading.set(false);
+        this.approverError.set(
+          apiErrorMessage(error, 'No se pudo cargar tu panel de aprobación.'),
+        );
+      },
+    });
+  }
+
+  /** Fecha/hora de la decisión del aprobador para el historial. */
+  protected decisionDate(request: VacationRequest): string {
+    const value = request.supervisorDecisionAt;
+    if (!value) {
+      return '—';
+    }
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+    return new Intl.DateTimeFormat('es-BO', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
   }
 
   protected loadEmployeeHome(): void {

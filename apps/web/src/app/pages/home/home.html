@@ -122,51 +122,178 @@
       }
     }
   } @else {
-    @if (auth.user(); as user) {
-      <p-card [header]="'Bienvenido/a, ' + user.firstName + ' ' + user.lastName">
-        <p>
-          Sesión iniciada como <strong>{{ user.email }}</strong>
-          @if (user.employeeId) {
-            <span> · funcionario vinculado</span>
+    @if (canApprove()) {
+      @if (auth.user(); as user) {
+        <p-card>
+          <div class="page-heading">
+            <h2>Hola, {{ user.firstName }} {{ user.lastName }}</h2>
+            <p class="page-subtitle">
+              Bienvenido/a al panel. Que tengas un excelente día.
+            </p>
+          </div>
+
+          <h3 class="section-title">Solicitudes de tus subordinados</h3>
+          @if (approverError(); as message) {
+            <p class="error" role="alert">{{ message }}</p>
+            <div class="actions">
+              <p-button
+                label="Reintentar"
+                icon="pi pi-refresh"
+                size="small"
+                severity="secondary"
+                (onClick)="loadApproverPanel()"
+              />
+            </div>
           } @else {
-            <span> · sin funcionario vinculado</span>
+            @if (approverLoading()) {
+              <p class="empty-state">Cargando solicitudes pendientes…</p>
+            } @else if (pendingRequests().length === 0) {
+              <p class="empty-state">
+                No tienes solicitudes de tus subordinados pendientes de revisión. Todo al día.
+              </p>
+            } @else {
+              <div class="notice" role="status">
+                Tienes {{ pendingRequests().length }} solicitud(es) de tus subordinados esperando
+                tu revisión.
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Funcionario</th>
+                      <th>Tipo</th>
+                      <th>Fechas</th>
+                      <th>Cantidad</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (request of pendingRequests(); track request.id) {
+                      <tr>
+                        <td>
+                          {{ request.employeeName }}
+                          <div class="muted">{{ request.departmentName }}</div>
+                        </td>
+                        <td>{{ typeLabels[request.vacationType] }}</td>
+                        <td>{{ requestDatesLabel(request) }}</td>
+                        <td>{{ requestQuantityLabel(request) }}</td>
+                        <td>
+                          <a class="action-link" [routerLink]="['/solicitudes', request.id]">
+                            Ver detalle
+                          </a>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="actions">
+                <a
+                  class="action-link"
+                  routerLink="/solicitudes/lista"
+                  [queryParams]="{ tab: 'aprobar' }"
+                >
+                  Revisar bandeja «Por aprobar»
+                </a>
+              </div>
+            }
+
+            <h3 class="section-title">Últimas boletas que aprobaste o rechazaste</h3>
+            @if (approverLoading()) {
+              <p class="empty-state">Cargando historial de decisiones…</p>
+            } @else if (decisionHistory().length === 0) {
+              <p class="empty-state">Aún no has aprobado ni rechazado boletas.</p>
+            } @else {
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Fecha de decisión</th>
+                      <th>Funcionario</th>
+                      <th>Tipo</th>
+                      <th>Decisión</th>
+                      <th>Motivo</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (request of decisionHistory(); track request.id) {
+                      <tr>
+                        <td>{{ decisionDate(request) }}</td>
+                        <td>
+                          {{ request.employeeName }}
+                          <div class="muted">{{ request.departmentName }}</div>
+                        </td>
+                        <td>{{ typeLabels[request.vacationType] }}</td>
+                        <td>
+                          <p-tag
+                            [value]="statusLabels[request.status]"
+                            [severity]="statusSeverity[request.status]"
+                          />
+                        </td>
+                        <td>{{ request.supervisorDecisionReason ?? '—' }}</td>
+                        <td>
+                          <a class="action-link" [routerLink]="['/solicitudes', request.id]">
+                            Ver detalle
+                          </a>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="muted">Se muestran tus últimas {{ decisionHistory().length }} decisiones.</p>
+            }
           }
-        </p>
-        <div class="badge-list">
-          @for (permission of user.permissions; track permission) {
-            <p-tag [value]="permission" severity="secondary" />
-          }
+        </p-card>
+      }
+    } @else {
+      @if (auth.user(); as user) {
+        <p-card [header]="'Bienvenido/a, ' + user.firstName + ' ' + user.lastName">
+          <p>
+            Sesión iniciada como <strong>{{ user.email }}</strong>
+            @if (user.employeeId) {
+              <span> · funcionario vinculado</span>
+            } @else {
+              <span> · sin funcionario vinculado</span>
+            }
+          </p>
+          <div class="badge-list">
+            @for (permission of user.permissions; track permission) {
+              <p-tag [value]="permission" severity="secondary" />
+            }
+          </div>
+        </p-card>
+      }
+
+      <p-card header="Estado del sistema">
+        <p>Verificación de la API y de PostgreSQL.</p>
+
+        <div class="status-row">
+          <span class="status-row__label">API:</span>
+          <p-tag [value]="apiLabel()" [severity]="apiSeverity()" />
         </div>
+
+        <div class="status-row">
+          <span class="status-row__label">Base de datos:</span>
+          <p-tag [value]="databaseLabel()" [severity]="databaseSeverity()" />
+        </div>
+
+        @if (health(); as current) {
+          <p class="timestamp">Última verificación: {{ current.timestamp }}</p>
+        }
+
+        @if (error(); as message) {
+          <p class="error">{{ message }}</p>
+        }
+
+        <p-button
+          label="Volver a verificar"
+          icon="pi pi-refresh"
+          [loading]="loading()"
+          (onClick)="refresh()"
+        />
       </p-card>
     }
-
-    <p-card header="Estado del sistema">
-      <p>Verificación de la API y de PostgreSQL.</p>
-
-      <div class="status-row">
-        <span class="status-row__label">API:</span>
-        <p-tag [value]="apiLabel()" [severity]="apiSeverity()" />
-      </div>
-
-      <div class="status-row">
-        <span class="status-row__label">Base de datos:</span>
-        <p-tag [value]="databaseLabel()" [severity]="databaseSeverity()" />
-      </div>
-
-      @if (health(); as current) {
-        <p class="timestamp">Última verificación: {{ current.timestamp }}</p>
-      }
-
-      @if (error(); as message) {
-        <p class="error">{{ message }}</p>
-      }
-
-      <p-button
-        label="Volver a verificar"
-        icon="pi pi-refresh"
-        [loading]="loading()"
-        (onClick)="refresh()"
-      />
-    </p-card>
   }
 </div>

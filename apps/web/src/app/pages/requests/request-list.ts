@@ -1,5 +1,5 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import type { VacationRequest, VacationRequestActiveBlock } from '@rrhh/contracts';
 import { forkJoin, of } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
@@ -33,6 +33,7 @@ interface RequestTab {
 })
 export class RequestListPage implements OnInit {
   private readonly api = inject(VacationRequestsApi);
+  private readonly route = inject(ActivatedRoute);
   protected readonly auth = inject(AuthService);
 
   protected readonly typeLabels = VACATION_TYPE_LABELS;
@@ -81,6 +82,11 @@ export class RequestListPage implements OnInit {
     const state = typeof window !== 'undefined' ? (window.history.state as { message?: string } | null) : null;
     if (state && typeof state.message === 'string' && state.message.length > 0) {
       this.success.set(state.message);
+    }
+    // Enlace profundo (?tab=aprobar) usado desde el inicio del aprobador.
+    const requestedTab = this.route.snapshot.queryParamMap.get('tab') as RequestTabId | null;
+    if (requestedTab && this.tabs().some((tab) => tab.id === requestedTab)) {
+      this.activeTab.set(requestedTab);
     }
     this.load();
   }
