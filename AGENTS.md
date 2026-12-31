@@ -35,7 +35,7 @@ La integración y revisión del trabajo se realizará mediante el procedimiento 
 1. Antes de trabajar, ejecutar `git status` y revisar la rama actual.
 2. No descartar cambios locales del usuario.
 3. No ejecutar `git reset --hard`, `git clean -fd`, `git checkout -- .` ni comandos destructivos equivalentes.
-4. No hacer `push`, `merge`, `rebase` ni cambiar de rama salvo instrucción explícita del responsable.
+4. No hacer  `merge`, `rebase` ni cambiar de rama salvo instrucción explícita del responsable.
 5. No modificar commits ajenos.
 6. Crear commits solo si la tarea lo solicita o el responsable lo autoriza.
 7. No integrar cambios de otro agente sin revisar el diff y ejecutar pruebas.
