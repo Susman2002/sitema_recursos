@@ -1,0 +1,106 @@
+<p-card>
+  <div class="toolbar">
+    <div class="page-heading">
+      <h2>Mi perfil</h2>
+      <p class="page-subtitle">Datos personales y laborales registrados por RR. HH.</p>
+    </div>
+    <div class="actions">
+      <a class="action-link" routerLink="/solicitudes">Mis saldos y boletas</a>
+    </div>
+  </div>
+
+  @if (loading()) {
+    <p class="empty-state">Cargando su perfil…</p>
+  }
+
+  @if (error(); as message) {
+    <p class="error" role="alert">{{ message }}</p>
+    <div class="actions">
+      <p-button
+        label="Reintentar"
+        icon="pi pi-refresh"
+        size="small"
+        severity="secondary"
+        (onClick)="load()"
+      />
+    </div>
+  }
+
+  @if (notLinked()) {
+    <p class="empty-state">
+      Su usuario no tiene una ficha de funcionario vinculada. Solicite a RR. HH. que vincule su
+      cuenta para consultar su perfil.
+    </p>
+  }
+
+  @if (employee(); as current) {
+    <h3 class="section-title">Datos personales</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Nombre completo</span>
+        <strong>{{ current.firstName }} {{ current.lastName }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">CI</span>
+        <strong>{{ current.ci ?? '—' }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Correo electrónico</span>
+        <strong>{{ current.email ?? '—' }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Teléfono</span>
+        <strong>{{ current.phone ?? '—' }}</strong>
+      </div>
+    </div>
+
+    <h3 class="section-title">Datos laborales</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Unidad / Departamento</span>
+        <strong>{{ current.departmentName }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Cargo</span>
+        <strong>{{ current.position }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Relación laboral</span>
+        <strong>{{ laborRelationSummary(current) }}</strong>
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Estado laboral</span>
+        <p-tag
+          [value]="statusLabel(current.employmentStatus)"
+          [severity]="current.employmentStatus === 'ACTIVO' ? 'success' : 'danger'"
+        />
+      </div>
+      <div class="summary-card">
+        <span class="summary-card__label">Antigüedad reconocida</span>
+        <strong>{{ current.recognizedSeniorityDate }}</strong>
+      </div>
+    </div>
+
+    <h3 class="section-title">Superior inmediato</h3>
+    <div class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-card__label">Superior inmediato vigente</span>
+        @if (current.currentSupervisor; as supervisor) {
+          <strong>{{ supervisor.supervisorName }}</strong>
+          <span class="muted">
+            Vigente desde {{ supervisor.validFrom }}
+            @if (supervisor.validTo) {
+              hasta {{ supervisor.validTo }}
+            }
+          </span>
+        } @else {
+          <strong>Sin superior asignado</strong>
+          <span class="muted">
+            Puede guardar borradores, pero necesitará un superior inmediato vigente asignado por
+            RR. HH. para enviar boletas.
+          </span>
+        }
+      </div>
+    </div>
+  }
+</p-card>

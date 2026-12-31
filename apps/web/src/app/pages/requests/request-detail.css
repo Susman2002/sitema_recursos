@@ -1,0 +1,126 @@
+:host {
+  display: block;
+}
+
+.status-guidance {
+  margin: 0.75rem 0 0;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #bcd6ff;
+  border-radius: 8px;
+  background: #f0f6ff;
+  color: #123c7a;
+  font-size: 0.92rem;
+}
+
+.status-timeline {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+}
+
+.status-timeline__item {
+  display: grid;
+  grid-template-columns: 1.25rem 1fr;
+  gap: 0.75rem;
+  padding-bottom: 1rem;
+}
+
+.status-timeline__item:last-child {
+  padding-bottom: 0;
+}
+
+.status-timeline__marker {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+
+.status-timeline__marker::before {
+  content: '';
+  position: absolute;
+  top: 1.15rem;
+  bottom: -1rem;
+  width: 2px;
+  background: #d9e2ec;
+}
+
+.status-timeline__item:last-child .status-timeline__marker::before {
+  display: none;
+}
+
+.status-timeline__dot {
+  position: relative;
+  z-index: 1;
+  width: 0.85rem;
+  height: 0.85rem;
+  margin-top: 0.55rem;
+  border-radius: 50%;
+  background: #7b8794;
+  box-shadow: 0 0 0 2px #e4e7eb;
+}
+
+.status-timeline__dot[data-severity='success'] {
+  background: #12b76a;
+  box-shadow: 0 0 0 2px #d1fadf;
+}
+
+.status-timeline__dot[data-severity='info'] {
+  background: #1f6feb;
+  box-shadow: 0 0 0 2px #dbeafe;
+}
+
+.status-timeline__dot[data-severity='warn'] {
+  background: #dc6803;
+  box-shadow: 0 0 0 2px #fef0c7;
+}
+
+.status-timeline__dot[data-severity='danger'] {
+  background: #b42318;
+  box-shadow: 0 0 0 2px #fee4e2;
+}
+
+.status-timeline__dot[data-severity='contrast'] {
+  background: #1f2933;
+  box-shadow: 0 0 0 2px #d9e2ec;
+}
+
+.status-timeline__body {
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #e4e7eb;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.status-timeline__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.status-timeline__date {
+  color: #616e7c;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.status-timeline__change {
+  margin: 0.5rem 0 0;
+  font-size: 0.92rem;
+}
+
+.status-timeline__meta {
+  margin: 0.25rem 0 0;
+  color: #52606d;
+  font-size: 0.85rem;
+}
+
+.status-timeline__reason {
+  margin: 0.5rem 0 0;
+  padding: 0.5rem 0.6rem;
+  border-left: 3px solid #f0c36d;
+  border-radius: 4px;
+  background: #fff8e6;
+  font-size: 0.9rem;
+}
