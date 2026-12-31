@@ -107,7 +107,16 @@ function employeeFixture(overrides: Partial<Employee> = {}): Employee {
     itemNumber: 10,
     eventualMonths: null,
     contractRelationType: null,
-    currentSupervisor: null,
+    currentSupervisor: {
+      id: 'sup-0001',
+      employeeId: OWN_EMPLOYEE_ID,
+      supervisorId: 'emp-sup-0001',
+      supervisorName: 'Superior de Pruebas',
+      validFrom: '2020-01-01',
+      validTo: null,
+      notes: null,
+      createdAt: `${YEAR}-01-01T00:00:00.000Z`,
+    },
     createdAt: `${YEAR}-01-01T00:00:00.000Z`,
     updatedAt: `${YEAR}-01-01T00:00:00.000Z`,
     ...overrides,
@@ -528,6 +537,105 @@ describe('Páginas de Etapa 5', () => {
     }
   });
 
+  it('Formulario muestra el superior destino y bloquea envío sin superior vigente, permitiendo guardar borrador', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestFormPage,
+      user,
+      routeStub({ type: 'VACACION_PROGRAMADA' }),
+    );
+    const router = TestBed.inject(Router);
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    try {
+      httpMock
+        .expectOne('/api/employees/me')
+        .flush(employeeFixture({ currentSupervisor: null }));
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
+        .flush([]);
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush(balanceFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .flush(usageFixture());
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const component = fixture.componentInstance as unknown as {
+        form: {
+          controls: Record<string, { setValue(value: unknown): void }>;
+        };
+        formError: () => string | null;
+        openSend(): void;
+        saveDraft(): void;
+      };
+      expect(text(fixture)).toContain('Sin superior inmediato vigente');
+      expect(text(fixture)).toContain('no enviar boletas');
+
+      component.form.controls['startDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['endDate'].setValue(`${YEAR}-01-12`);
+      component.form.controls['justification'].setValue('Trámite personal');
+      component.openSend();
+      expect(component.formError()).toContain('No tiene un superior inmediato vigente');
+      httpMock.expectNone('/api/vacation-requests/preview');
+
+      component.saveDraft();
+      const create = httpMock.expectOne('/api/vacation-requests');
+      expect(create.request.method).toBe('POST');
+      create.flush(requestFixture());
+      expect(navigate).toHaveBeenCalledWith(
+        ['/solicitudes', REQUEST_ID, 'editar'],
+        expect.objectContaining({ replaceUrl: true }),
+      );
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
+  it('Formulario muestra el superior inmediato destino de la boleta', async () => {
+    const user = authUser(OWN_EMPLOYEE_ID, [
+      'vacation-balances.read',
+      'vacation-requests.write',
+    ]);
+    const { fixture, httpMock } = await setup(
+      RequestFormPage,
+      user,
+      routeStub({ type: 'VACACION_PROGRAMADA' }),
+    );
+    try {
+      httpMock.expectOne('/api/employees/me').flush(employeeFixture());
+      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
+        .flush([]);
+      httpMock
+        .expectOne(
+          `/api/vacation-balances/employees/${OWN_EMPLOYEE_ID}/summary?year=${YEAR}`,
+        )
+        .flush(balanceFixture());
+      httpMock
+        .expectOne(`/api/vacation-requests/usage?employeeId=${OWN_EMPLOYEE_ID}&year=${YEAR}`)
+        .flush(usageFixture());
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const content = text(fixture);
+      expect(content).toContain('Destino de la boleta');
+      expect(content).toContain('Superior de Pruebas');
+      httpMock.verify();
+    } finally {
+      httpMock.verify();
+    }
+  });
+
   it('Formulario avisa y bloquea envío sin saldo de vacaciones o cupo de dos horas', async () => {
     const user = authUser(OWN_EMPLOYEE_ID, [
       'vacation-balances.read',
@@ -675,10 +783,6 @@ describe('Páginas de Etapa 5', () => {
       httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
         .flush(historyFixture());
-      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
-      httpMock
-        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
-        .flush([]);
       await fixture.whenStable();
       fixture.detectChanges();
 
@@ -693,6 +797,14 @@ describe('Páginas de Etapa 5', () => {
       expect(content).toContain(`${YEAR}-01-12`);
       expect(content).toContain('Trámite personal');
       expect(content).toContain('Vista previa como aprobador');
+      expect(content).not.toContain('Resumen de reglas aplicadas al envío');
+      expect(content).not.toContain('Reserva, obligaciones y decisiones');
+      expect(content).toContain('Historial de estados');
+      expect(content).toContain('Boleta creada como');
+      expect(content).toContain('Registrado por Usuario Pruebas');
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('.status-timeline__item').length,
+      ).toBe(1);
 
       const previewButton = Array.from<HTMLButtonElement>(
         (fixture.nativeElement as HTMLElement).querySelectorAll('button'),
@@ -740,10 +852,6 @@ describe('Páginas de Etapa 5', () => {
       httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
         .flush(historyFixture());
-      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
-      httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
-        .flush([]);
 
       await fixture.whenStable();
       fixture.detectChanges();
@@ -780,17 +888,33 @@ describe('Páginas de Etapa 5', () => {
         }),
       );
       httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
-        .flush([]);
-      httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
-        .flush(historyFixture());
+        .flush(
+          historyFixture({
+            statusHistory: [
+              ...historyFixture().statusHistory,
+              {
+                id: 2,
+                requestId: REQUEST_ID,
+                fromStatus: 'ELABORADO',
+                toStatus: 'RECHAZADO',
+                actorUserId: 'user-sup',
+                actorName: 'Superior Pruebas',
+                actorKind: 'USUARIO',
+                reason: 'No cumple requisitos',
+                changedAt: `${YEAR}-01-12T09:00:00.000Z`,
+                metadata: null,
+              },
+            ],
+          }),
+        );
 
       await fixture.whenStable();
       fixture.detectChanges();
       content = text(fixture);
       expect(content).toContain('Rechazado');
       expect(content).toContain('No cumple requisitos');
+      expect(content).toContain('El jefe inmediato rechazó la boleta');
       httpMock.verify();
     } finally {
       httpMock.verify();
@@ -822,10 +946,6 @@ describe('Páginas de Etapa 5', () => {
       httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
         .flush(historyFixture());
-      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
-      httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
-        .flush([]);
 
       await fixture.whenStable();
       fixture.detectChanges();
@@ -861,17 +981,33 @@ describe('Páginas de Etapa 5', () => {
         }),
       );
       httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-rrhh-7')
-        .flush([]);
-      httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
-        .flush(historyFixture());
+        .flush(
+          historyFixture({
+            statusHistory: [
+              ...historyFixture().statusHistory,
+              {
+                id: 2,
+                requestId: REQUEST_ID,
+                fromStatus: 'APROBADO',
+                toStatus: 'RECHAZADO_RRHH',
+                actorUserId: 'user-rrhh',
+                actorName: 'Usuario RRHH',
+                actorKind: 'USUARIO',
+                reason: 'Documentación insuficiente',
+                changedAt: `${YEAR}-01-13T09:00:00.000Z`,
+                metadata: null,
+              },
+            ],
+          }),
+        );
 
       await fixture.whenStable();
       fixture.detectChanges();
       content = text(fixture);
       expect(content).toContain('Rechazado por RR. HH.');
       expect(content).toContain('Documentación insuficiente');
+      expect(content).toContain('RR. HH. rechazó la boleta');
       httpMock.verify();
     } finally {
       httpMock.verify();

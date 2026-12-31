@@ -127,6 +127,9 @@ export class RequestFormPage implements OnInit {
   protected readonly selectedFile = signal<File | null>(null);
   protected readonly preview = signal<VacationRequestPreview | null>(null);
   protected readonly employee = signal<Employee | null>(null);
+  protected readonly currentSupervisor = computed(
+    () => this.employee()?.currentSupervisor ?? null,
+  );
   protected readonly isEventual = computed(
     () => this.employee()?.laborRelationType === 'EVENTUAL',
   );
@@ -674,6 +677,12 @@ export class RequestFormPage implements OnInit {
     const balanceError = this.balancePrecheck(payload);
     if (balanceError) {
       this.formError.set(balanceError);
+      return;
+    }
+    if (!this.currentSupervisor()) {
+      this.formError.set(
+        'No tiene un superior inmediato vigente asignado por RR. HH. Puede guardar el borrador, pero no enviar la boleta hasta contar con un superior asignado.',
+      );
       return;
     }
     this.previewing.set(true);

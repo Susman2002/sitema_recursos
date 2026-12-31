@@ -41,6 +41,20 @@ export async function isActiveSupervisorOf(
   return row?.exists === true;
 }
 
+export async function hasActiveSupervisor(db: Db, employeeId: string): Promise<boolean> {
+  const row = await queryOne<{ exists: boolean }>(
+    db,
+    `SELECT EXISTS (
+       SELECT 1 FROM employee_supervisors
+       WHERE employee_id = $1
+         AND valid_from <= CURRENT_DATE
+         AND (valid_to IS NULL OR valid_to >= CURRENT_DATE)
+     ) AS exists`,
+    [employeeId],
+  );
+  return row?.exists === true;
+}
+
 /**
  * Un funcionario solo ve sus propios datos; un aprobador además ve a sus subordinados
  * vigentes; RRHH/ADMIN tienen alcance global.

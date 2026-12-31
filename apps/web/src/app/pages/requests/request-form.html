@@ -44,6 +44,18 @@
       </div>
     }
 
+    @if (currentSupervisor(); as supervisor) {
+      <div class="notice" role="status">
+        <strong>Destino de la boleta:</strong> al enviarla, será derivada al superior inmediato
+        <strong>{{ supervisor.supervisorName }}</strong>.
+      </div>
+    } @else {
+      <div class="notice" role="alert">
+        <strong>Sin superior inmediato vigente:</strong> puede guardar borradores, pero no enviar
+        boletas hasta que RR. HH. le asigne un superior inmediato.
+      </div>
+    }
+
     <form class="form-grid" [formGroup]="form" (ngSubmit)="runPreview()">
       <div class="form-row">
         <div class="field">
@@ -255,7 +267,7 @@
           label="Enviar boleta"
           icon="pi pi-send"
           [loading]="previewing() || submitting()"
-          [disabled]="balanceWarning() !== null || twoHoursBlocked()"
+          [disabled]="balanceWarning() !== null || twoHoursBlocked() || !currentSupervisor()"
           (onClick)="openSend()"
         />
         <a class="action-link" [routerLink]="goBack()">Cancelar</a>
@@ -279,6 +291,10 @@
           <li>
             <strong>Vínculo / Relación laboral:</strong>
             {{ laborRelationSummary(currentPreview) }}.
+          </li>
+          <li>
+            <strong>Destino:</strong>
+            {{ currentSupervisor()?.supervisorName ?? 'Sin superior inmediato asignado' }}.
           </li>
         </ul>
         <ul class="muted">
@@ -466,6 +482,10 @@
       @if (currentPreview.modality) {
         <li>Modalidad: {{ currentPreview.modality }}.</li>
       }
+      <li>
+        Superior inmediato destino:
+        {{ currentSupervisor()?.supervisorName ?? 'Sin superior inmediato asignado' }}.
+      </li>
     </ul>
     <p class="muted">
       Al confirmar, la boleta pasa a ELABORADO. Se bloquean la edición y la eliminación por el

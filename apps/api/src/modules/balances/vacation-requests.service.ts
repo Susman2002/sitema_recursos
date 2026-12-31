@@ -52,6 +52,7 @@ import { checkRangeWithDb } from '../calendar/calendar.service.js';
 import { findEffectiveScheduleForEmployee } from '../organization/schedules.service.js';
 import {
   assertCanViewEmployee,
+  hasActiveSupervisor,
   hasGlobalVacationScope,
   isActiveSupervisorOf,
   requireOwnEmployee,
@@ -2171,6 +2172,14 @@ export class VacationRequestsService {
           throw conflict(
             `No se puede enviar una solicitud en estado ${row.status}`,
             'INVALID_STATE_TRANSITION',
+          );
+        }
+
+        if (!(await hasActiveSupervisor(client, row.employee_id))) {
+          throw new AppError(
+            422,
+            'NO_ACTIVE_SUPERVISOR',
+            'El funcionario no tiene un superior inmediato vigente asignado por RR. HH.; no se puede enviar la boleta.',
           );
         }
 

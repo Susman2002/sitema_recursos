@@ -1,48 +1,172 @@
 <div class="home">
-  @if (auth.user(); as user) {
-    <p-card [header]="'Bienvenido/a, ' + user.firstName + ' ' + user.lastName">
-      <p>
-        Sesión iniciada como <strong>{{ user.email }}</strong>
-        @if (user.employeeId) {
-          <span> · funcionario vinculado</span>
-        } @else {
-          <span> · sin funcionario vinculado</span>
+  @if (isFuncionarioHome()) {
+    @if (auth.user(); as user) {
+      <p-card>
+        <div class="page-heading">
+          <h2>Bienvenido/a, {{ user.firstName }} {{ user.lastName }}</h2>
+        </div>
+        <p class="muted">Que tengas un excelente día. Consultá tus saldos y gestioná tus boletas a continuación.</p>
+      </p-card>
+    }
+    @if (unlinkedEmployee()) {
+      <p-card>
+        <div class="page-heading">
+          <h2>Mis saldos disponibles</h2>
+          <p class="page-subtitle">Tu usuario no tiene un funcionario vinculado.</p>
+        </div>
+        <p class="muted">
+          Solicita a RR. HH. que vincule tu cuenta para consultar tus saldos y boletas.
+        </p>
+      </p-card>
+    } @else {
+      <p-card>
+        <div class="toolbar">
+          <div class="page-heading">
+            <h2>Mis saldos disponibles</h2>
+            @if (auth.user(); as user) {
+              <p class="page-subtitle">
+                Hola, {{ user.firstName }} {{ user.lastName }} · Gestión {{ year }}
+              </p>
+            }
+          </div>
+          <div class="actions">
+            <a class="action-link" routerLink="/solicitudes">Mis saldos y boletas</a>
+            @if (canWrite()) {
+              <a class="action-link" routerLink="/solicitudes/nueva">Nueva boleta</a>
+            }
+          </div>
+        </div>
+
+        @if (employeeError(); as message) {
+          <p class="error" role="alert">{{ message }}</p>
+          <div class="actions">
+            <p-button
+              label="Reintentar"
+              icon="pi pi-refresh"
+              size="small"
+              severity="secondary"
+              (onClick)="loadEmployeeHome()"
+            />
+          </div>
         }
-      </p>
-      <div class="badge-list">
-        @for (permission of user.permissions; track permission) {
-          <p-tag [value]="permission" severity="secondary" />
+
+        @if (employeeLoading() && !balance() && !usage()) {
+          <p class="empty-state">Cargando saldos disponibles…</p>
         }
+
+        @if (balance() || usage()) {
+          <div class="summary-grid">
+            @if (balance(); as summary) {
+              <div class="summary-card">
+                <span class="summary-card__label">Vacación programada</span>
+                <strong class="balance-figure">{{ summary.availableDays }} días</strong>
+                <span class="muted">Saldo disponible en {{ summary.year }}</span>
+              </div>
+            }
+            @if (usage(); as current) {
+              <div class="summary-card">
+                <span class="summary-card__label">Permiso con goce de haberes</span>
+                <strong class="balance-figure">{{ current.permitAvailableDays }} días</strong>
+                <span class="muted">Disponible de {{ current.permitLimitDays }} días al año</span>
+              </div>
+              <div class="summary-card">
+                <span class="summary-card__label">Vacación a cuenta</span>
+                <strong class="balance-figure">{{ current.aCuentaAvailableDays }} días</strong>
+                <span class="muted">Cupo de {{ current.aCuentaLimitDays }} días al año</span>
+              </div>
+              <div class="summary-card">
+                <span class="summary-card__label">Dos horas administrativas</span>
+                <strong class="balance-figure">
+                  {{ formatMinutes(current.twoHoursAvailableMinutes) }}
+                </strong>
+                <span class="muted">Restantes en {{ current.month }}</span>
+                <span class="muted">
+                  {{ formatMinutes(current.twoHoursLimitMinutes) }} al mes, no acumulables
+                </span>
+              </div>
+            }
+          </div>
+        }
+      </p-card>
+
+      @if (latestEmitted(); as emitted) {
+        <p-card>
+          <div class="toolbar">
+            <div class="page-heading">
+              <h2>Estado de mi boleta</h2>
+              <p class="page-subtitle">Última boleta emitida en la gestión {{ year }}.</p>
+            </div>
+            <p-tag
+              [value]="statusLabels[emitted.status]"
+              [severity]="statusSeverity[emitted.status]"
+            />
+          </div>
+          <div class="summary-grid">
+            <div class="summary-card">
+              <span class="summary-card__label">Tipo de boleta</span>
+              <strong>{{ typeLabels[emitted.vacationType] }}</strong>
+            </div>
+            <div class="summary-card">
+              <span class="summary-card__label">Fechas</span>
+              <strong>{{ requestDatesLabel(emitted) }}</strong>
+            </div>
+            <div class="summary-card">
+              <span class="summary-card__label">Cantidad</span>
+              <strong>{{ requestQuantityLabel(emitted) }}</strong>
+            </div>
+          </div>
+          <div class="actions">
+            <a class="action-link" [routerLink]="['/solicitudes', emitted.id]">Ver detalle</a>
+          </div>
+        </p-card>
+      }
+    }
+  } @else {
+    @if (auth.user(); as user) {
+      <p-card [header]="'Bienvenido/a, ' + user.firstName + ' ' + user.lastName">
+        <p>
+          Sesión iniciada como <strong>{{ user.email }}</strong>
+          @if (user.employeeId) {
+            <span> · funcionario vinculado</span>
+          } @else {
+            <span> · sin funcionario vinculado</span>
+          }
+        </p>
+        <div class="badge-list">
+          @for (permission of user.permissions; track permission) {
+            <p-tag [value]="permission" severity="secondary" />
+          }
+        </div>
+      </p-card>
+    }
+
+    <p-card header="Estado del sistema">
+      <p>Verificación de la API y de PostgreSQL.</p>
+
+      <div class="status-row">
+        <span class="status-row__label">API:</span>
+        <p-tag [value]="apiLabel()" [severity]="apiSeverity()" />
       </div>
+
+      <div class="status-row">
+        <span class="status-row__label">Base de datos:</span>
+        <p-tag [value]="databaseLabel()" [severity]="databaseSeverity()" />
+      </div>
+
+      @if (health(); as current) {
+        <p class="timestamp">Última verificación: {{ current.timestamp }}</p>
+      }
+
+      @if (error(); as message) {
+        <p class="error">{{ message }}</p>
+      }
+
+      <p-button
+        label="Volver a verificar"
+        icon="pi pi-refresh"
+        [loading]="loading()"
+        (onClick)="refresh()"
+      />
     </p-card>
   }
-
-  <p-card header="Estado del sistema">
-    <p>Verificación de la API y de PostgreSQL.</p>
-
-    <div class="status-row">
-      <span class="status-row__label">API:</span>
-      <p-tag [value]="apiLabel()" [severity]="apiSeverity()" />
-    </div>
-
-    <div class="status-row">
-      <span class="status-row__label">Base de datos:</span>
-      <p-tag [value]="databaseLabel()" [severity]="databaseSeverity()" />
-    </div>
-
-    @if (health(); as current) {
-      <p class="timestamp">Última verificación: {{ current.timestamp }}</p>
-    }
-
-    @if (error(); as message) {
-      <p class="error">{{ message }}</p>
-    }
-
-    <p-button
-      label="Volver a verificar"
-      icon="pi pi-refresh"
-      [loading]="loading()"
-      (onClick)="refresh()"
-    />
-  </p-card>
 </div>

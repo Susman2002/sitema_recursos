@@ -206,6 +206,7 @@ test(
       let func2Token = '';
       let func3Token = '';
       let supEmployeeId = '';
+      let topSupId = '';
       let empId = '';
       let emp2Id = '';
       let emp3Id = '';
@@ -327,6 +328,7 @@ test(
         };
 
         supEmployeeId = await createEmployee('sup', apro.id, 'SUP');
+        topSupId = await createEmployee('topsup', null, 'TOPSUP');
         empId = await createEmployee('emp', func.id, 'EMP');
         emp2Id = await createEmployee('emp2', func2.id, 'EMP2');
         emp3Id = await createEmployee('emp3', func3.id, 'EMP3');
@@ -343,8 +345,9 @@ test(
           `INSERT INTO employee_supervisors (employee_id, supervisor_id, valid_from, created_by)
            VALUES ($1, $2, '2020-01-01', $3),
                   ($4, $2, '2020-01-01', $3),
-                  ($5, $2, '2020-01-01', $3)`,
-          [empId, supEmployeeId, adminId, emp2Id, emp3Id],
+                  ($5, $2, '2020-01-01', $3),
+                  ($6, $7, '2020-01-01', $3)`,
+          [empId, supEmployeeId, adminId, emp2Id, emp3Id, supEmployeeId, topSupId],
         );
 
         const openYearRow = await activePool.query<{ year: number }>(
@@ -750,6 +753,44 @@ test(
         assert.equal(afterTwo.body.aCuentaAvailableDays, '3');
         assert.equal(afterTwo.body.pendingReprogrammingObligations, 1);
         aCuentaId = aCuentaSubmitted.body.id;
+      });
+
+      await t.test('envío bloqueado sin superior inmediato vigente y borrador permitido', async () => {
+        const draft = await request<VacationRequest>('POST', '/api/vacation-requests', {
+          token: approver2Token,
+          body: {
+            vacationType: 'VACACION_PROGRAMADA',
+            year: openYear,
+            days: '1',
+            justification: 'Borrador sin superior inmediato asignado',
+          },
+        });
+        assert.equal(draft.status, 201);
+        assert.equal(draft.body.status, 'BORRADOR');
+
+        const blocked = await request<ErrorBody>(
+          'POST',
+          `/api/vacation-requests/${draft.body.id}/submit`,
+          { token: approver2Token },
+        );
+        assert.equal(blocked.status, 422);
+        assert.equal(errorCode(blocked.body), 'NO_ACTIVE_SUPERVISOR');
+
+        const stillDraft = await request<VacationRequest>(
+          'GET',
+          `/api/vacation-requests/${draft.body.id}`,
+          { token: approver2Token },
+        );
+        assert.equal(stillDraft.status, 200);
+        assert.equal(stillDraft.body.status, 'BORRADOR');
+        assert.equal(stillDraft.body.reservation, null);
+
+        const deleted = await request<null>(
+          'DELETE',
+          `/api/vacation-requests/${draft.body.id}`,
+          { token: approver2Token },
+        );
+        assert.equal(deleted.status, 204);
       });
 
       await t.test('aprobación del jefe, autoprotección y consolidación sin doble descuento', async () => {

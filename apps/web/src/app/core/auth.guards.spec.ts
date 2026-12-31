@@ -10,6 +10,7 @@ interface AuthStub {
 }
 
 function setup(stub: AuthStub): Router {
+  TestBed.resetTestingModule();
   TestBed.configureTestingModule({
     providers: [
       provideRouter([]),
@@ -56,6 +57,20 @@ describe('authGuard y publicOnlyGuard', () => {
 
     const denied = TestBed.runInInjectionContext(() =>
       permissionGuard('users.manage')(dummyRoute, dummyState),
+    );
+    expect(router.serializeUrl(denied as UrlTree)).toBe('/');
+  });
+
+  it('permissionGuard permite cuando se cumple al menos uno de varios permisos', () => {
+    setup({ isAuthenticated: true, permissions: ['employees.read.scope'] });
+    const allowed = TestBed.runInInjectionContext(() =>
+      permissionGuard('employees.read', 'employees.read.scope')(dummyRoute, dummyState),
+    );
+    expect(allowed).toBe(true);
+
+    const router = setup({ isAuthenticated: true, permissions: ['calendar.read'] });
+    const denied = TestBed.runInInjectionContext(() =>
+      permissionGuard('employees.read', 'employees.read.scope')(dummyRoute, dummyState),
     );
     expect(router.serializeUrl(denied as UrlTree)).toBe('/');
   });

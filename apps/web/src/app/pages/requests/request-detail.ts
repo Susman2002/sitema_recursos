@@ -3,12 +3,11 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import type {
   VacationLedgerMovementType,
   VacationRequest,
-  VacationRequestActiveBlock,
   VacationRequestAttachment,
   VacationRequestHistory,
-  VacationRequestRules,
+  VacationRequestStatus,
 } from '@rrhh/contracts';
-import { forkJoin, of } from 'rxjs';
+import { forkJoin } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { CardModule } from 'primeng/card';
 import { DialogModule } from 'primeng/dialog';
@@ -51,6 +50,7 @@ const MOVEMENT_TYPE_LABELS: Record<VacationLedgerMovementType, string> = {
   selector: 'app-request-detail',
   imports: [RouterLink, ButtonModule, CardModule, DialogModule, TagModule],
   templateUrl: './request-detail.html',
+  styleUrl: './request-detail.css',
 })
 export class RequestDetailPage implements OnInit {
   private readonly api = inject(VacationRequestsApi);
@@ -73,8 +73,6 @@ export class RequestDetailPage implements OnInit {
   protected readonly requestId = signal<string | null>(null);
   protected readonly request = signal<VacationRequest | null>(null);
   protected readonly history = signal<VacationRequestHistory | null>(null);
-  protected readonly rules = signal<VacationRequestRules | null>(null);
-  protected readonly activeBlocks = signal<VacationRequestActiveBlock[]>([]);
   protected readonly loading = signal(false);
   protected readonly error = signal<string | null>(null);
   protected readonly success = signal<string | null>(null);
@@ -121,19 +119,13 @@ export class RequestDetailPage implements OnInit {
       this.loading.set(true);
     }
     this.error.set(null);
-    const own = this.auth.user()?.employeeId ?? null;
-    const blocks$ = own ? this.api.getActiveBlocks(own) : of([]);
     forkJoin({
       request: this.api.getById(id),
       history: this.api.getHistory(id),
-      rules: this.api.getRules(),
-      activeBlocks: blocks$,
     }).subscribe({
-      next: ({ request, history, rules, activeBlocks }) => {
+      next: ({ request, history }) => {
         this.request.set(request);
         this.history.set(history);
-        this.rules.set(rules);
-        this.activeBlocks.set(activeBlocks);
         this.loading.set(false);
       },
       error: (error: unknown) => {
@@ -170,9 +162,36 @@ export class RequestDetailPage implements OnInit {
     );
   }
 
-  protected isActive(): boolean {
-    const status = this.request()?.status;
-    return status === 'ELABORADO' || status === 'APROBADO';
+  protected statusHelp(status: VacationRequestStatus): string {
+    switch (status) {
+      case 'BORRADOR':
+        return 'Aún no envías esta boleta. Puedes editarla, adjuntar documentos y enviarla cuando esté lista.';
+      case 'ELABORADO':
+        return 'Boleta enviada. Está pendiente de revisión por el jefe inmediato.';
+      case 'APROBADO':
+        return 'Aprobada por el jefe inmediato. Está pendiente de revisión por RR. HH.';
+      case 'CONSOLIDADO':
+        return 'Boleta consolidada por RR. HH. El trámite está completo.';
+      case 'RECHAZADO':
+        return 'El jefe inmediato rechazó la boleta. Consulta el motivo en el historial.';
+      case 'RECHAZADO_RRHH':
+        return 'RR. HH. rechazó la boleta. Consulta el motivo en el historial.';
+    }
+  }
+
+  protected formatHistoryDate(value: string): string {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) {
+      return value;
+    }
+    return new Intl.DateTimeFormat('es-BO', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
   }
 
   protected openAction(action: DecisionAction): void {
@@ -267,7 +286,6 @@ export class RequestDetailPage implements OnInit {
                 ? 'Boleta consolidada. La reserva se convirtió en consumo definitivo sin doble descuento.'
                 : 'Boleta rechazada por RR. HH. Se liberó la reserva, si existía, sin consumir saldo.',
         );
-        this.refreshActiveBlocks();
         this.refreshHistory();
       },
       error: (error: unknown) => {
@@ -285,18 +303,6 @@ export class RequestDetailPage implements OnInit {
     this.api.getHistory(id).subscribe({
       next: (history) => this.history.set(history),
       error: () => undefined,
-    });
-  }
-
-  private refreshActiveBlocks(): void {
-    const own = this.auth.user()?.employeeId ?? null;
-    if (!own) {
-      this.activeBlocks.set([]);
-      return;
-    }
-    this.api.getActiveBlocks(own).subscribe({
-      next: (blocks) => this.activeBlocks.set(blocks),
-      error: () => this.activeBlocks.set([]),
     });
   }
 
@@ -384,21 +390,6 @@ export class RequestDetailPage implements OnInit {
         this.attachmentError.set(apiErrorMessage(error, 'No se pudo eliminar el adjunto.'));
       },
     });
-  }
-
-  protected snapshotValue(key: string): string {
-    const snapshot = this.request()?.ruleSnapshot;
-    if (!snapshot || !(key in snapshot)) {
-      return '—';
-    }
-    const value = snapshot[key];
-    if (value === null || value === undefined) {
-      return '—';
-    }
-    if (typeof value === 'object') {
-      return JSON.stringify(value);
-    }
-    return String(value);
   }
 
   protected goBackLink(): string {

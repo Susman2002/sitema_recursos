@@ -31,3 +31,8 @@
   gap: 0.35rem;
   margin-top: 0.5rem;
 }
+
+.balance-figure {
+  font-size: 1.8rem;
+  line-height: 1.1;
+}

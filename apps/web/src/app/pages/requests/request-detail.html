@@ -8,10 +8,7 @@
           Detalle de boleta
         }
       </h2>
-      <p class="muted">
-        Detalle institucional de la solicitud. Los adjuntos se descargan con autorización por
-        recurso; la edición solo está disponible para borradores propios.
-      </p>
+      <p class="muted">Consulta los datos, el estado y el historial de esta boleta.</p>
     </div>
     <div class="actions">
       <a class="action-link" [routerLink]="goBackLink()">Mis solicitudes</a>
@@ -36,13 +33,11 @@
           [value]="statusLabels[current.status]"
           [severity]="statusSeverity[current.status]"
         />
-        @if (isOwn() && isActive()) {
-          <span class="muted">
-            Boleta activa: bloquea una nueva boleta del mismo tipo hasta su resolución terminal.
-          </span>
-        }
       </div>
       <div class="actions">
+        @if (current.vacationType === 'VACACION_A_CUENTA') {
+          <a class="action-link" routerLink="/solicitudes/reprogramaciones">Solicitar reprogramación</a>
+        }
         @if (canEdit()) {
           <a class="action-link" [routerLink]="['/solicitudes', current.id, 'editar']">
             Editar borrador
@@ -83,13 +78,7 @@
       </div>
     </div>
 
-    @if (current.status === 'ELABORADO' || current.status === 'APROBADO') {
-      <div class="notice">
-        La boleta está en estado {{ statusLabels[current.status] }}. Su edición y eliminación están
-        bloqueadas; la reserva de saldo, si corresponde, continúa activa hasta la consolidación o el
-        rechazo.
-      </div>
-    }
+    <div class="status-guidance" role="status">{{ statusHelp(current.status) }}</div>
 
     <h3 class="section-title">Cabecera del funcionario</h3>
     <div class="summary-grid">
@@ -167,21 +156,6 @@
 
     <h3 class="section-title">Justificación</h3>
     <p>{{ current.justification ?? 'Sin justificación registrada.' }}</p>
-
-    @if (current.ruleSnapshot) {
-      <h3 class="section-title">Resumen de reglas aplicadas al envío</h3>
-      <ul class="muted">
-        <li>Versión: {{ snapshotValue('version') }} · Modo: {{ snapshotValue('mode') }}.</li>
-        <li>Días calculados: {{ snapshotValue('computedDays') }}.</li>
-        <li>
-          Política de feriados: {{ snapshotValue('holidayPolicy') }} · Aplicación:
-          {{ snapshotValue('holidayPolicyApplied') }} · Días efectivos:
-          {{ snapshotValue('effectiveDays') }}.
-        </li>
-        <li>Tolerancia de marcado: {{ snapshotValue('markToleranceMinutes') }} minutos (informativa).</li>
-        <li>Horario considerado: {{ snapshotValue('schedule') }}.</li>
-      </ul>
-    }
   }
 </p-card>
 
@@ -191,8 +165,7 @@
       <div>
         <h3>Documentos adjuntos</h3>
         <p class="muted">
-          PDF, PNG o JPEG de hasta {{ maxAttachmentBytes / 1024 }} KB. La descarga requiere
-          autenticación y autorización sobre la solicitud.
+          PDF, PNG o JPEG de hasta {{ maxAttachmentBytes / 1024 }} KB.
         </p>
       </div>
     </div>
@@ -261,107 +234,50 @@
     }
   </p-card>
 
-  <p-card>
-    <h3>Reserva, obligaciones y decisiones</h3>
-    <div class="summary-grid">
-      <div class="summary-card">
-        <span class="summary-card__label">Reserva de saldo</span>
-        @if (current.reservation; as reservation) {
-          <strong>{{ reservation.reservedDays }} día(s) · {{ reservation.status }}</strong>
-          <span class="muted">Creada {{ reservation.createdAt.slice(0, 10) }}</span>
-          @if (reservation.releasedAt) {
-            <span class="muted">Liberada {{ reservation.releasedAt.slice(0, 10) }}</span>
-          }
-          @if (reservation.consumedAt) {
-            <span class="muted">Consumida {{ reservation.consumedAt.slice(0, 10) }}</span>
-          }
-        } @else {
-          <strong>Sin reserva</strong>
-          <span class="muted">
-            Los permisos y las dos horas administrativas no reservan saldo de vacaciones.
-          </span>
-        }
-      </div>
-      <div class="summary-card">
-        <span class="summary-card__label">Reprogramación</span>
-        @if (current.reprogrammingObligation; as obligation) {
-          <strong>{{ obligation.days }} día(s) · {{ obligation.status }}</strong>
-          <span class="muted">Origen: {{ obligation.origin }}</span>
-        } @else {
-          <strong>Sin obligación</strong>
-          <span class="muted">Solo la vacación a cuenta genera una obligación de reprogramación.</span>
-        }
-      </div>
-      <div class="summary-card">
-        <span class="summary-card__label">Decisión del jefe inmediato</span>
-        @if (current.supervisorDecisionAt) {
-          <strong>{{ current.supervisorDecisionByName ?? current.supervisorDecisionBy }}</strong>
-          <span class="muted">{{ current.supervisorDecisionAt.slice(0, 10) }}</span>
-          @if (current.supervisorDecisionReason) {
-            <span class="muted">Motivo: {{ current.supervisorDecisionReason }}</span>
-          }
-        } @else {
-          <strong>Pendiente</strong>
-          <span class="muted">Sin decisión del inmediato superior.</span>
-        }
-      </div>
-      <div class="summary-card">
-        <span class="summary-card__label">Decisión de RR. HH.</span>
-        @if (current.rrhhDecisionAt) {
-          <strong>{{ current.rrhhDecisionByName ?? current.rrhhDecisionBy }}</strong>
-          <span class="muted">{{ current.rrhhDecisionAt.slice(0, 10) }}</span>
-          @if (current.rrhhDecisionReason) {
-            <span class="muted">Motivo: {{ current.rrhhDecisionReason }}</span>
-          }
-        } @else {
-          <strong>Pendiente</strong>
-          <span class="muted">Sin decisión de RR. HH.</span>
-        }
-      </div>
-    </div>
-    @if (current.vacationType === 'VACACION_A_CUENTA') {
-      <div class="actions">
-        <a class="action-link" routerLink="/solicitudes/reprogramaciones">Solicitar reprogramación</a>
-      </div>
-    }
-  </p-card>
-
   @if (history(); as audit) {
     <p-card>
       <h3>Historial de estados</h3>
-      <p class="muted">
-        Rastro administrativo inmutable de cada transición: estado anterior, estado nuevo, actor,
-        fecha y motivo.
-      </p>
+      <p class="muted">Recorrido de la boleta desde su creación hasta el estado actual.</p>
       @if (audit.statusHistory.length === 0) {
-        <p class="empty-state">Sin transiciones registradas.</p>
+        <p class="empty-state">Aún no hay cambios de estado registrados.</p>
       } @else {
-        <div class="table-wrap">
-          <table class="data-table">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Transición</th>
-                <th>Actor</th>
-                <th>Motivo</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (entry of audit.statusHistory; track entry.id) {
-                <tr>
-                  <td>{{ entry.changedAt.slice(0, 19).replace('T', ' ') }}</td>
-                  <td>
-                    {{ entry.fromStatus ? statusLabels[entry.fromStatus] : '—' }}
-                    →
-                    {{ statusLabels[entry.toStatus] }}
-                  </td>
-                  <td>{{ historyActorName(entry.actorName, entry.actorKind) }}</td>
-                  <td>{{ entry.reason ?? '—' }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        </div>
+        <ol class="status-timeline">
+          @for (entry of audit.statusHistory; track entry.id) {
+            <li class="status-timeline__item">
+              <span class="status-timeline__marker" aria-hidden="true">
+                <span
+                  class="status-timeline__dot"
+                  [attr.data-severity]="statusSeverity[entry.toStatus]"
+                ></span>
+              </span>
+              <div class="status-timeline__body">
+                <div class="status-timeline__top">
+                  <p-tag
+                    [value]="statusLabels[entry.toStatus]"
+                    [severity]="statusSeverity[entry.toStatus]"
+                  />
+                  <span class="status-timeline__date">{{ formatHistoryDate(entry.changedAt) }}</span>
+                </div>
+                <p class="status-timeline__change">
+                  @if (entry.fromStatus) {
+                    Cambió de <strong>{{ statusLabels[entry.fromStatus] }}</strong> a
+                    <strong>{{ statusLabels[entry.toStatus] }}</strong>
+                  } @else {
+                    Boleta creada como <strong>{{ statusLabels[entry.toStatus] }}</strong>
+                  }
+                </p>
+                <p class="status-timeline__meta">
+                  Registrado por {{ historyActorName(entry.actorName, entry.actorKind) }}
+                </p>
+                @if (entry.reason) {
+                  <p class="status-timeline__reason">
+                    <strong>Motivo:</strong> {{ entry.reason }}
+                  </p>
+                }
+              </div>
+            </li>
+          }
+        </ol>
       }
     </p-card>
 

@@ -20,6 +20,7 @@ function userWith(permissions: PermissionCode[]): AuthUser {
 }
 
 function setup(permissions: PermissionCode[]): HTMLElement {
+  TestBed.resetTestingModule();
   const currentUser = signal<AuthUser | null>(userWith(permissions));
   TestBed.configureTestingModule({
     imports: [Shell],
@@ -62,7 +63,8 @@ describe('Shell', () => {
       (link.textContent ?? '').trim(),
     );
     expect(links).toContain('Inicio');
-    expect(links).toContain('Funcionarios');
+    expect(links).toContain('Mi perfil');
+    expect(links).not.toContain('Funcionarios');
     expect(links).not.toContain('Unidades');
     expect(links).not.toContain('Jerarquías');
     expect(links).not.toContain('Horarios');
@@ -103,5 +105,19 @@ describe('Shell', () => {
     expect(links).not.toContain('Horarios');
     expect(links).not.toContain('Parámetros');
     expect(links).not.toContain('Saldos iniciales');
+  });
+
+  it('muestra Funcionarios solo con permiso de lectura de funcionarios', () => {
+    const withRead = setup(['employees.read']);
+    const readLinks = Array.from(withRead.querySelectorAll('nav a')).map((link) =>
+      (link.textContent ?? '').trim(),
+    );
+    expect(readLinks).toContain('Funcionarios');
+
+    const withScope = setup(['employees.read.scope']);
+    const scopeLinks = Array.from(withScope.querySelectorAll('nav a')).map((link) =>
+      (link.textContent ?? '').trim(),
+    );
+    expect(scopeLinks).toContain('Funcionarios');
   });
 });

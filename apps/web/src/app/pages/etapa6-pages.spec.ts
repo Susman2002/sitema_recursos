@@ -17,7 +17,6 @@ import type {
   VacationReprogrammingRequest,
   VacationRequest,
   VacationRequestHistory,
-  VacationRequestRules,
 } from '@rrhh/contracts';
 import { vi } from 'vitest';
 import { AuthService } from '../core/auth.service';
@@ -81,23 +80,6 @@ async function setup<T>(
 
 function text(fixture: ComponentFixture<unknown>): string {
   return (fixture.nativeElement as HTMLElement).textContent ?? '';
-}
-
-function rulesFixture(): VacationRequestRules {
-  return {
-    permitAnnualLimitDays: '2',
-    twoHoursMonthlyLimitMinutes: 120,
-    twoHoursAllowedMinutes: [30, 60, 90, 120],
-    twoHoursMinimumAnticipationHours: 24,
-    aCuentaAnnualLimitDays: '5',
-    aCuentaMinimumAnticipationHours: 24,
-    markToleranceMinutes: 5,
-    attachmentMaxBytes: 2_097_152,
-    attachmentMimeTypes: ['application/pdf', 'image/png', 'image/jpeg'],
-    halfDayPendingScheduleTypes: ['ESTUDIANTIL_DOCENCIA'],
-    holidayInVacationRangePolicy: null,
-    notes: [],
-  };
 }
 
 function balanceFixture(): VacationBalanceSummary {
@@ -421,10 +403,6 @@ describe('Páginas de Etapa 6', () => {
       httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
         .flush(historyFixture());
-      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
-      httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
-        .flush([]);
 
       await fixture.whenStable();
       fixture.detectChanges();
@@ -432,6 +410,13 @@ describe('Páginas de Etapa 6', () => {
       expect(content).toContain('Historial de estados');
       expect(content).toContain('Borrador');
       expect(content).toContain('Elaborado');
+      expect(content).toContain('Cambió de');
+      expect(content).toContain('Registrado por Funcionario Subordinado');
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelectorAll('.status-timeline__item').length,
+      ).toBe(2);
+      expect(content).not.toContain('Resumen de reglas aplicadas al envío');
+      expect(content).not.toContain('Reserva, obligaciones y decisiones');
       expect(content).toContain('Movimientos de saldo y reserva');
       expect(content).toContain('Reserva por envío de boleta');
 
@@ -466,9 +451,6 @@ describe('Páginas de Etapa 6', () => {
           },
         }),
       );
-      httpMock
-        .expectOne('/api/vacation-requests/active-blocks?employeeId=emp-supervisor-9')
-        .flush([]);
       httpMock
         .expectOne(`/api/vacation-requests/${REQUEST_ID}/history`)
         .flush(
@@ -547,11 +529,6 @@ describe('Páginas de Etapa 6', () => {
           ],
         }),
       );
-      httpMock.expectOne('/api/vacation-requests/rules').flush(rulesFixture());
-      httpMock
-        .expectOne(`/api/vacation-requests/active-blocks?employeeId=${OWN_EMPLOYEE_ID}`)
-        .flush([]);
-
       await fixture.whenStable();
       fixture.detectChanges();
       const content = text(fixture);

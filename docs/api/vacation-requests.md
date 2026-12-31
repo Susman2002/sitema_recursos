@@ -242,22 +242,25 @@ abierta. En orden:
 1. Si la solicitud ya está `ELABORADO`, devuelve `200` con el estado actual sin duplicar
    movimientos (idempotencia). Para vacaciones exige que exista la reserva; otro estado distinto
    de `BORRADOR` → `409 INVALID_STATE_TRANSITION`.
-2. Gestión cerrada → `409 YEAR_CLOSED`.
-3. Revalida todas las reglas del tipo con el reloj actual (fechas, calendario, anticipación,
+2. Sin superior inmediato vigente asignado por RR. HH. para el funcionario
+   (`employee_supervisors` con vigencia a la fecha) → `422 NO_ACTIVE_SUPERVISOR`. El borrador
+   puede crearse, editarse y guardarse, pero no enviarse hasta contar con superior vigente.
+3. Gestión cerrada → `409 YEAR_CLOSED`.
+4. Revalida todas las reglas del tipo con el reloj actual (fechas, calendario, anticipación,
    modalidad, marcados, medio día, límites).
-4. Duplicado de tipo activo: si existe otra solicitud del mismo `vacationType` en `ELABORADO` o
+5. Duplicado de tipo activo: si existe otra solicitud del mismo `vacationType` en `ELABORADO` o
    `APROBADO` → `409 ACTIVE_REQUEST_OF_TYPE_EXISTS` (el índice único parcial
    `vacation_requests_active_type_unique` cubre carreras).
-5. **Permiso:** límite anual de 2 días (`422 PERMISO_ANNUAL_LIMIT_EXCEEDED`) y al menos un
+6. **Permiso:** límite anual de 2 días (`422 PERMISO_ANNUAL_LIMIT_EXCEEDED`) y al menos un
    adjunto (`422 PERMISO_EVIDENCE_REQUIRED`).
-6. **Dos horas:** límite mensual de 120 minutos (`422 TWO_HOURS_MONTHLY_LIMIT_EXCEEDED`).
-7. **Vacación a cuenta:** límite anual de 5 días (`422 A_CUENTA_ANNUAL_LIMIT_EXCEEDED`).
-8. **Vacaciones:** reconstruye el saldo con `asOfDate = hoy local`; si
+7. **Dos horas:** límite mensual de 120 minutos (`422 TWO_HOURS_MONTHLY_LIMIT_EXCEEDED`).
+8. **Vacación a cuenta:** límite anual de 5 días (`422 A_CUENTA_ANNUAL_LIMIT_EXCEEDED`).
+9. **Vacaciones:** reconstruye el saldo con `asOfDate = hoy local`; si
    `disponible < días` → `422 INSUFFICIENT_VACATION_BALANCE`. Crea la reserva `ACTIVA`, inserta
    `RESERVA` con `-days` (clave `vacation_request:<id>:RESERVA`) y, si es a cuenta, crea la
    obligación de reprogramación `PENDIENTE`.
-9. Actualiza la solicitud a `ELABORADO` con `submitted_at`, `rule_snapshot` y los campos
-   resueltos; audita `vacation_request.submit` en la misma transacción.
+10. Actualiza la solicitud a `ELABORADO` con `submitted_at`, `rule_snapshot` y los campos
+    resueltos; audita `vacation_request.submit` en la misma transacción.
 
 **Permiso y dos horas no crean reserva ni movimientos de saldo.**
 
@@ -372,7 +375,7 @@ VACATION_REQUEST_NOT_FOUND` / `ATTACHMENT_NOT_FOUND`, `409 REQUEST_NOT_DRAFT` / 
 `INVALID_STATE_TRANSITION` / `ACTIVE_REQUEST_OF_TYPE_EXISTS` /
 `DUPLICATE_VACATION_REQUEST_OPERATION` / `RESERVATION_NOT_ACTIVE`, `413 PAYLOAD_TOO_LARGE` /
 `ATTACHMENT_TOO_LARGE`, `415 UNSUPPORTED_MEDIA_TYPE`, `422` con los códigos de reglas:
-`INSUFFICIENT_VACATION_BALANCE`, `A_CUENTA_ANNUAL_LIMIT_EXCEEDED`,
+`NO_ACTIVE_SUPERVISOR`, `INSUFFICIENT_VACATION_BALANCE`, `A_CUENTA_ANNUAL_LIMIT_EXCEEDED`,
 `PERMISO_ANNUAL_LIMIT_EXCEEDED`, `TWO_HOURS_MONTHLY_LIMIT_EXCEEDED`,
 `PERMISO_EVIDENCE_REQUIRED`, `HALF_DAY_PENDING_RRHH`, `INSUFFICIENT_ANTICIPATION`,
 `EMERGENCY_JUSTIFICATION_REQUIRED`, `NO_BUSINESS_DAYS`, `INVALID_TWO_HOURS_BLOCK`,

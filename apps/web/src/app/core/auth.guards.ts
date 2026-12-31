@@ -17,11 +17,15 @@ export const publicOnlyGuard: CanActivateFn = () => {
   return auth.isAuthenticated() ? router.createUrlTree(['/']) : true;
 };
 
-export const permissionGuard = (permission: PermissionCode): CanActivateFn => () => {
-  const auth = inject(AuthService);
-  const router = inject(Router);
-  if (!auth.isAuthenticated()) {
-    return router.createUrlTree(['/login']);
-  }
-  return auth.hasPermission(permission) ? true : router.createUrlTree(['/']);
-};
+export const permissionGuard =
+  (...permissions: PermissionCode[]): CanActivateFn =>
+  () => {
+    const auth = inject(AuthService);
+    const router = inject(Router);
+    if (!auth.isAuthenticated()) {
+      return router.createUrlTree(['/login']);
+    }
+    return permissions.some((permission) => auth.hasPermission(permission))
+      ? true
+      : router.createUrlTree(['/']);
+  };

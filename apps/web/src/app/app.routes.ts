@@ -19,9 +19,15 @@ export const routes: Routes = [
         title: 'Inicio · RR. HH. AGEMED',
       },
       {
+        path: 'perfil',
+        loadComponent: () => import('./pages/profile/profile').then((m) => m.ProfilePage),
+        title: 'Mi perfil · RR. HH. AGEMED',
+      },
+      {
         path: 'funcionarios',
         loadComponent: () => import('./pages/employees/employees').then((m) => m.EmployeesPage),
         title: 'Funcionarios · RR. HH. AGEMED',
+        canActivate: [permissionGuard('employees.read', 'employees.read.scope')],
       },
       {
         path: 'unidades',
